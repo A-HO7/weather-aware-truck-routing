@@ -14,6 +14,7 @@ from planner.api.serializers import (
 from planner.api.throttling import (
     ClientRateThrottle,
     ClientScopedRateThrottle,
+    FirstRefusalThrottling,
     GlobalGeocodeThrottle,
     GlobalRoutePlanThrottle,
 )
@@ -38,14 +39,14 @@ def error_response(http_status: int, code: str, detail: str) -> Response:
     return Response({"code": code, "detail": detail}, status=http_status)
 
 
-class HealthView(APIView):
+class HealthView(FirstRefusalThrottling, APIView):
     """Liveness check used by the frontend status chip and the hosting platform."""
 
     def get(self, request: Request) -> Response:
         return Response({"status": "ok", "time": timezone.now().isoformat()})
 
 
-class RoutePlanView(APIView):
+class RoutePlanView(FirstRefusalThrottling, APIView):
     """POST /api/v1/route-plans/ — compare up to three routes for one trip."""
 
     # Each request calls the routing and weather providers, so it gets a tighter
@@ -100,7 +101,7 @@ class RoutePlanView(APIView):
         return Response(serialize_trip_plan(plan))
 
 
-class GeocodeView(APIView):
+class GeocodeView(FirstRefusalThrottling, APIView):
     """GET /api/v1/geocode/?q=… — place suggestions for the origin/destination fields."""
 
     throttle_classes = [ClientRateThrottle, ClientScopedRateThrottle, GlobalGeocodeThrottle]

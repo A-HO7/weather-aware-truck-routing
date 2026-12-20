@@ -3,7 +3,7 @@ from django.core.cache import caches
 
 
 def _clear_all_caches():
-    for alias in ("default", "throttle", "quota"):
+    for alias in ("default", "local_throttle", "throttle", "quota"):
         caches[alias].clear()
 
 

@@ -9,6 +9,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from config.cache import local_cache, shared_cache
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
@@ -29,6 +31,14 @@ if not SECRET_KEY:
     SECRET_KEY = "insecure-development-only-key"
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+# Vercel sets these to the deployment's own addresses (production, branch, and
+# this deployment), so they are allowed without listing them by hand.
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+ALLOWED_HOSTS += [
+    host
+    for name in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")
+    if (host := os.environ.get(name))
+]
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 INSTALLED_APPS = [
@@ -40,7 +50,6 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -61,28 +70,24 @@ TEMPLATES = [
 # Stateless service: no database.
 DATABASES: dict = {}
 
-# Three in-memory caches, kept apart so one kind of entry can never push out another
-# (a full cache silently deletes a third of its entries):
-# - default: provider responses (routes, forecasts, place search).
-# - throttle: per-client request history; keys depend on client IPs.
-# - quota: shared counters with fixed keys (global request caps, provider budgets).
-# All are per process; the app runs a single Gunicorn worker (gunicorn.conf.py).
+# Caches. On Vercel the backend runs as several short-lived copies, so anything
+# that must be counted across all of them lives in Redis (REDIS_URL, set by the
+# Upstash integration). Kept apart so one kind of entry never pushes out another:
+# - default: provider responses (routes, forecasts, place search). Always this
+#   copy's own memory: it only saves time, and keeping it out of Redis saves the
+#   free plan's command allowance.
+# - local_throttle: this copy's own view of each client's requests. Checked first,
+#   so a flood from one client is refused without any Redis command.
+# - throttle: per-client request history shared by all copies (Redis).
+# - quota: shared counters with fixed keys: global request caps and the
+#   Open-Meteo call budget (Redis).
+# Without REDIS_URL (local development) every cache is in memory.
+REDIS_URL = os.environ.get("REDIS_URL") or os.environ.get("KV_URL", "")
 CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "provider-responses",
-        "OPTIONS": {"MAX_ENTRIES": 5000},
-    },
-    "throttle": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "throttle-history",
-        "OPTIONS": {"MAX_ENTRIES": 20000},
-    },
-    "quota": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "shared-quotas",
-        "OPTIONS": {"MAX_ENTRIES": 1000},
-    },
+    "default": local_cache("provider-responses", max_entries=5000),
+    "local_throttle": local_cache("local-throttle", max_entries=20000),
+    "throttle": shared_cache("throttle", REDIS_URL, max_entries=20000),
+    "quota": shared_cache("quota", REDIS_URL, max_entries=1000),
 }
 
 LANGUAGE_CODE = "en-us"
@@ -90,11 +95,9 @@ TIME_ZONE = "UTC"
 USE_I18N = False
 USE_TZ = True
 
+# Static files are only used by DRF's browsable API in development (served by
+# runserver). Production returns JSON only, so there is nothing to collect.
 STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
-STORAGES = {
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
-}
 
 # Rejects oversized heatmap payloads before they reach the view.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
@@ -125,11 +128,12 @@ REST_FRAMEWORK = {
         "geocode_global": os.environ.get("THROTTLE_RATE_GEOCODE_GLOBAL", "1500/day"),
     },
     "EXCEPTION_HANDLER": "planner.api.errors.api_exception_handler",
-    # Number of trusted reverse proxies in front of the app (1 on Render), so the
-    # throttle keys on the real client IP from X-Forwarded-For.
+    # Number of trusted reverse proxies in front of the app, so the throttle keys
+    # on the real client IP from X-Forwarded-For. Vercel's edge is one proxy and
+    # overwrites X-Forwarded-For with the client's IP (clients cannot spoof it).
     "NUM_PROXIES": int(os.environ["TRUSTED_PROXY_COUNT"])
     if os.environ.get("TRUSTED_PROXY_COUNT")
-    else None,
+    else (1 if ON_VERCEL else None),
 }
 
 if not DEBUG:

@@ -8,9 +8,9 @@ provider calls themselves, across all clients, and stops before the provider's
 limit is reached so users get a clear "try again shortly" message instead of
 the provider blocking the server.
 
-Counters live in a dedicated cache that holds only these fixed keys, so client
-traffic can never push them out. With the in-memory cache they are per process,
-which matches the single Gunicorn worker this app runs.
+Counters live in the ``quota`` cache, which holds only fixed keys, so client
+traffic can never push them out. When hosted it is Redis, shared by every backend
+copy; ``incr`` is atomic there, so concurrent copies never lose a count.
 """
 
 import contextlib
