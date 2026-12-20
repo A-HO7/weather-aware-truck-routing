@@ -6,6 +6,43 @@ Nothing in this package knows which routing or weather provider is used.
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 
+# GeoJSON order: (longitude, latitude).
+Coordinate = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Place:
+    label: str
+    lat: float
+    lon: float
+
+    @property
+    def coordinate(self) -> Coordinate:
+        return (self.lon, self.lat)
+
+
+class RouteSource(StrEnum):
+    """Where a route came from, so the UI can label top-up routes honestly."""
+
+    PROVIDER_PRIMARY = "provider_primary"
+    PROVIDER_ALTERNATIVE = "provider_alternative"
+    FALLBACK_SHORTEST = "fallback_shortest"
+
+
+@dataclass(frozen=True)
+class ProviderRoute:
+    """A route as returned by any routing provider, already normalized."""
+
+    coordinates: tuple[Coordinate, ...]
+    distance_miles: float
+    duration_seconds: float
+    source: RouteSource
+    via: str | None = None
+    # Provider travel-time profile: (miles from start, seconds from start) pairs,
+    # in route order. Lets checkpoint ETAs follow real speeds (slow in cities, fast
+    # on highways). Empty when the provider gives none.
+    timing: tuple[tuple[float, float], ...] = ()
+
 
 class RiskLevel(IntEnum):
     """Route-risk levels. The integer value is the weight used for average risk."""
