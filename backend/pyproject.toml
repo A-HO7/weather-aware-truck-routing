@@ -1,3 +1,22 @@
+# Runtime dependencies are listed here and in requirements.txt (same pins; a test
+# checks they match). Vercel installs from this file; pip users can use either.
+[project]
+name = "weather-aware-truck-routing-api"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "Django==5.2.20",
+    "djangorestframework==3.18.3",
+    "django-cors-headers==4.9.0",
+    "httpx==0.29.0",
+    "python-dotenv==1.2.4",
+    "redis==8.2.1",
+]
+
+[tool.uv]
+# An application, not a library: install the dependencies only, never build it.
+package = false
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.test_settings"
 python_files = ["test_*.py"]
@@ -7,7 +26,7 @@ filterwarnings = ["ignore:No directory at:UserWarning"]
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-extend-exclude = [".venv", "staticfiles"]
+extend-exclude = [".venv"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "DJ"]
