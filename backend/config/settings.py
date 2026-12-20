@@ -61,11 +61,28 @@ TEMPLATES = [
 # Stateless service: no database.
 DATABASES: dict = {}
 
+# Three in-memory caches, kept apart so one kind of entry can never push out another
+# (a full cache silently deletes a third of its entries):
+# - default: provider responses (routes, forecasts, place search).
+# - throttle: per-client request history; keys depend on client IPs.
+# - quota: shared counters with fixed keys (global request caps, provider budgets).
+# All are per process; the app runs a single Gunicorn worker (gunicorn.conf.py).
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "weather-aware-truck-routing",
-    }
+        "LOCATION": "provider-responses",
+        "OPTIONS": {"MAX_ENTRIES": 5000},
+    },
+    "throttle": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "throttle-history",
+        "OPTIONS": {"MAX_ENTRIES": 20000},
+    },
+    "quota": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "shared-quotas",
+        "OPTIONS": {"MAX_ENTRIES": 1000},
+    },
 }
 
 LANGUAGE_CODE = "en-us"
@@ -88,11 +105,31 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
+    # JSON only: no form or multipart parsing, so nothing else reaches the views.
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_RENDERER_CLASSES": (
         ["rest_framework.renderers.JSONRenderer", "rest_framework.renderers.BrowsableAPIRenderer"]
         if DEBUG
         else ["rest_framework.renderers.JSONRenderer"]
     ),
+    # Per-client request limits. Every route plan calls paid/limited providers,
+    # so these protect the routing and weather quotas from abuse.
+    "DEFAULT_THROTTLE_CLASSES": ["planner.api.throttling.ClientRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get("THROTTLE_RATE_DEFAULT", "120/min"),
+        "route_plans": os.environ.get("THROTTLE_RATE_ROUTE_PLANS", "10/min"),
+        # Shared daily caps keep TomTom usage inside its free allowance: each route
+        # plan makes 1-2 routing calls, each uncached place search makes one call.
+        "route_plans_global": os.environ.get("THROTTLE_RATE_ROUTE_PLANS_GLOBAL", "400/day"),
+        "geocode": os.environ.get("THROTTLE_RATE_GEOCODE", "60/min"),
+        "geocode_global": os.environ.get("THROTTLE_RATE_GEOCODE_GLOBAL", "1500/day"),
+    },
+    "EXCEPTION_HANDLER": "planner.api.errors.api_exception_handler",
+    # Number of trusted reverse proxies in front of the app (1 on Render), so the
+    # throttle keys on the real client IP from X-Forwarded-For.
+    "NUM_PROXIES": int(os.environ["TRUSTED_PROXY_COUNT"])
+    if os.environ.get("TRUSTED_PROXY_COUNT")
+    else None,
 }
 
 if not DEBUG:
@@ -100,16 +137,35 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", default=True)
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "3600"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 
-# The API is stateless: no sessions, cookies, or cookie-based auth, so there is
-# nothing for CSRF protection to guard. CORS restricts which origins may call it.
-SILENCED_SYSTEM_CHECKS = ["security.W003"]
+# Response headers (also on in development).
+SECURE_REFERRER_POLICY = "same-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+SILENCED_SYSTEM_CHECKS = [
+    # The API is stateless: no sessions, cookies, or cookie-based auth, so there is
+    # nothing for CSRF protection to guard. CORS restricts which origins may call it.
+    "security.W003",
+    # HSTS preload needs a domain we own; the demo runs on the host's subdomain.
+    "security.W021",
+]
 
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "filters": {"redact_secrets": {"()": "config.logging_filters.RedactSecretsFilter"}},
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "filters": ["redact_secrets"]},
+    },
     "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+    # httpx logs full request URLs at INFO; routing providers put API keys in the
+    # query string, so keep these loggers at WARNING to keep keys out of logs.
+    "loggers": {
+        "httpx": {"level": "WARNING"},
+        "httpcore": {"level": "WARNING"},
+    },
 }
 
 # --- External providers -------------------------------------------------------
@@ -123,4 +179,11 @@ OPEN_METEO_BASE_URL = os.environ.get(
 # How many forecast days the weather provider serves; bounds the departure window.
 WEATHER_FORECAST_DAYS = int(os.environ.get("WEATHER_FORECAST_DAYS", "7"))
 # Maximum deduplicated corridor sample points per heatmap request.
-HEATMAP_SAMPLE_BUDGET = int(os.environ.get("HEATMAP_SAMPLE_BUDGET", "400"))
+HEATMAP_SAMPLE_BUDGET = int(os.environ.get("HEATMAP_SAMPLE_BUDGET", "150"))
+# Open-Meteo free tier: ~600 calls/min, 5,000/hour, 10,000/day; each location is
+# one call. Stay below those so the server is never blocked by the provider.
+OPEN_METEO_CALLS_PER_MINUTE = int(os.environ.get("OPEN_METEO_CALLS_PER_MINUTE", "500"))
+OPEN_METEO_CALLS_PER_HOUR = int(os.environ.get("OPEN_METEO_CALLS_PER_HOUR", "4000"))
+OPEN_METEO_CALLS_PER_DAY = int(os.environ.get("OPEN_METEO_CALLS_PER_DAY", "8000"))
+# Most weather locations one request may use (must not exceed the per-minute budget).
+WEATHER_MAX_POINTS_PER_REQUEST = int(os.environ.get("WEATHER_MAX_POINTS_PER_REQUEST", "450"))
