@@ -52,11 +52,13 @@ class FakeWeather:
         self.fn = fn
         self.hours_available = hours_available
         self.requests: list[tuple[int, datetime, datetime]] = []
+        self.grids: list[float] = []
 
     def get_hourly_forecasts(
-        self, points: Sequence[Coordinate], start: datetime, end: datetime
+        self, points: Sequence[Coordinate], start: datetime, end: datetime, *, grid: float = 0.01
     ) -> list[HourlyForecast]:
         self.requests.append((len(points), start, end))
+        self.grids.append(grid)
         hours = int((end - start).total_seconds() // 3600) + 1
         if self.hours_available is not None:
             hours = min(hours, self.hours_available)

@@ -12,6 +12,7 @@ from planner.integrations.geocoding import GeocodingNotConfiguredError, TomTomGe
 from planner.integrations.quota import CallBudget, Window
 from planner.integrations.routing import RoutingNotConfiguredError, TomTomRoutingClient
 from planner.integrations.weather import OpenMeteoClient
+from planner.services.heatmap import HeatmapService
 from planner.services.plan_trip import RoutingProvider, TripPlanningService
 
 
@@ -52,3 +53,7 @@ def build_geocoder() -> TomTomGeocoder:
 
 def build_trip_planning_service() -> TripPlanningService:
     return TripPlanningService(routing=build_routing_provider(), weather=build_weather_provider())
+
+
+def build_heatmap_service() -> HeatmapService:
+    return HeatmapService(build_weather_provider(), sample_budget=settings.HEATMAP_SAMPLE_BUDGET)
