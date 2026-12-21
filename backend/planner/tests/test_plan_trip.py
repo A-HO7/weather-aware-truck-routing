@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from planner.domain.types import RiskLevel, RouteSource
-from planner.integrations.routing import RouteNotFoundError, RouteVariant
+from planner.integrations.routing import RouteNotFoundError, RouteVariant, RoutingServiceError
 from planner.services.plan_trip import TripPlanningService, TripRequest, WeatherDataError
 from planner.tests.fakes import CHICAGO, NEW_YORK, FakeRouting, FakeWeather, make_route
 
@@ -89,18 +89,57 @@ def test_departure_in_another_time_zone_is_normalized_to_utc():
 
 
 class TestRouteTopUp:
-    def test_duplicate_alternative_is_dropped_and_one_shortest_route_added(self):
+    def test_extra_kinds_are_tried_in_order_until_three_routes(self):
+        eco = make_route(NORTH, miles=115, hours=2.3, source=RouteSource.FALLBACK_ECO)
+        shortest = make_route(SOUTH, miles=112, hours=2.6, source=RouteSource.FALLBACK_SHORTEST)
+        routing = FakeRouting(
+            {
+                RouteVariant.DEFAULT: [straight],
+                RouteVariant.ECO: [eco],
+                RouteVariant.SHORTEST: [shortest],
+            }
+        )
+        result = plan(routing)
+        # Three distinct routes after the shortest request: toll-free is never asked for.
+        assert routing.calls == [RouteVariant.DEFAULT, RouteVariant.ECO, RouteVariant.SHORTEST]
+        assert len(result.routes) == 3
+        assert "a fuel-saving (eco) option and" in result.routes_note
+        assert "a shortest-distance option, added because" in result.routes_note
+
+    def test_duplicate_alternative_is_dropped_and_every_extra_kind_tried(self):
         fallback = make_route(SOUTH, miles=112, hours=2.6, source=RouteSource.FALLBACK_SHORTEST)
         nudged = make_route(NUDGED, miles=106, hours=2)
         routing = FakeRouting(
             {RouteVariant.DEFAULT: [straight, nudged], RouteVariant.SHORTEST: [fallback]}
         )
         result = plan(routing)
-        assert routing.calls == [RouteVariant.DEFAULT, RouteVariant.SHORTEST]
+        assert routing.calls == [
+            RouteVariant.DEFAULT,
+            RouteVariant.ECO,
+            RouteVariant.SHORTEST,
+            RouteVariant.TOLL_FREE,
+        ]
         assert len(result.routes) == 2
         assert RouteSource.FALLBACK_SHORTEST in {r.source for r in result.routes}
         assert "shortest-distance option" in result.routes_note
         assert "Only 2 distinct routes" in result.routes_note
+
+    def test_a_failed_extra_request_is_skipped(self):
+        toll_free = make_route(SOUTH, miles=118, hours=2.4, source=RouteSource.FALLBACK_TOLL_FREE)
+
+        class FlakyRouting(FakeRouting):
+            def get_routes(self, origin, destination, departure_time, variant):
+                if variant == RouteVariant.ECO:
+                    self.calls.append(variant)
+                    raise RoutingServiceError("TomTom routing did not answer in time.")
+                return super().get_routes(origin, destination, departure_time, variant)
+
+        routing = FlakyRouting(
+            {RouteVariant.DEFAULT: [straight], RouteVariant.TOLL_FREE: [toll_free]}
+        )
+        result = plan(routing)
+        assert len(result.routes) == 2
+        assert "a toll-free option" in result.routes_note
 
     def test_duplicate_top_up_route_is_not_added(self):
         routing = FakeRouting({RouteVariant.DEFAULT: [straight], RouteVariant.SHORTEST: [straight]})

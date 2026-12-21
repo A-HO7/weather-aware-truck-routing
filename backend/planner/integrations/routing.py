@@ -39,7 +39,27 @@ class RouteVariant(StrEnum):
     """What kind of routes to ask the provider for."""
 
     DEFAULT = "default"  # fastest route plus up to two alternatives
-    SHORTEST = "shortest"  # one shortest-distance route, used as a disclosed top-up
+    # One extra route each, used as disclosed top-ups when DEFAULT gives fewer than three:
+    ECO = "eco"  # fuel-saving
+    SHORTEST = "shortest"  # shortest distance
+    TOLL_FREE = "toll_free"  # fastest without toll roads
+
+
+_VARIANT_PARAMS: dict[RouteVariant, dict] = {
+    RouteVariant.DEFAULT: {
+        "routeType": "fastest",
+        "maxAlternatives": 2,
+        "alternativeType": "anyRoute",
+    },
+    RouteVariant.ECO: {"routeType": "eco", "maxAlternatives": 0},
+    RouteVariant.SHORTEST: {"routeType": "shortest", "maxAlternatives": 0},
+    RouteVariant.TOLL_FREE: {"routeType": "fastest", "avoid": "tollRoads", "maxAlternatives": 0},
+}
+_TOP_UP_SOURCES = {
+    RouteVariant.ECO: RouteSource.FALLBACK_ECO,
+    RouteVariant.SHORTEST: RouteSource.FALLBACK_SHORTEST,
+    RouteVariant.TOLL_FREE: RouteSource.FALLBACK_TOLL_FREE,
+}
 
 
 # Long truck routes with alternatives take TomTom a while. Live tests (December 2026):
@@ -116,11 +136,7 @@ class TomTomRoutingClient:
             "departAt": self._depart_at(departure_time),
             "routeRepresentation": "polyline",
             "instructionsType": "coded",
-            **(
-                {"routeType": "fastest", "maxAlternatives": 2, "alternativeType": "anyRoute"}
-                if variant == RouteVariant.DEFAULT
-                else {"routeType": "shortest", "maxAlternatives": 0}
-            ),
+            **_VARIANT_PARAMS[variant],
         }
         response = get_with_retries(
             self.http,
@@ -180,8 +196,8 @@ def parse_routes(response: httpx.Response, variant: RouteVariant) -> list[Provid
 
 
 def _source(variant: RouteVariant, index: int) -> RouteSource:
-    if variant == RouteVariant.SHORTEST:
-        return RouteSource.FALLBACK_SHORTEST
+    if variant in _TOP_UP_SOURCES:
+        return _TOP_UP_SOURCES[variant]
     return RouteSource.PROVIDER_PRIMARY if index == 0 else RouteSource.PROVIDER_ALTERNATIVE
 
 

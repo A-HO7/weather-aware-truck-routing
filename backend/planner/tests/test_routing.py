@@ -90,6 +90,27 @@ def test_shortest_variant_requests_one_shortest_route():
     assert route.source == RouteSource.FALLBACK_SHORTEST
 
 
+@pytest.mark.parametrize(
+    ("variant", "expected", "source"),
+    [
+        (RouteVariant.ECO, {"routeType": "eco"}, RouteSource.FALLBACK_ECO),
+        (
+            RouteVariant.TOLL_FREE,
+            {"routeType": "fastest", "avoid": "tollRoads"},
+            RouteSource.FALLBACK_TOLL_FREE,
+        ),
+    ],
+)
+def test_extra_route_kinds(variant, expected, source):
+    recorder = Recorder(ok(tomtom_route()))
+    [route] = client(recorder).get_routes(CHICAGO, NEW_YORK, DEPARTURE, variant)
+    params = recorder.requests[0].url.params
+    assert {key: params[key] for key in expected} == expected
+    assert params["maxAlternatives"] == "0"
+    assert params["travelMode"] == "truck"
+    assert route.source == source
+
+
 def test_departure_in_the_past_is_sent_as_now():
     recorder = Recorder(ok(tomtom_route()))
     client(recorder).get_routes(CHICAGO, NEW_YORK, NOW - timedelta(minutes=5), RouteVariant.DEFAULT)

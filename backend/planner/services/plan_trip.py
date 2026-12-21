@@ -5,6 +5,7 @@ The service depends on two small interfaces (``RoutingProvider`` and
 the workflow can be tested with fakes.
 """
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -43,9 +44,19 @@ from planner.domain.types import (
     RouteSummary,
     Weather,
 )
-from planner.integrations.routing import RouteNotFoundError, RouteVariant
+from planner.integrations.routing import RouteNotFoundError, RouteVariant, RoutingServiceError
+
+logger = logging.getLogger(__name__)
 
 TARGET_ROUTE_COUNT = 3
+# Tried in this order when the provider gives fewer than three distinct routes. In
+# live tests eco found a new route most often (Key West -> Seattle, Denver -> Phoenix).
+TOP_UP_VARIANTS = (RouteVariant.ECO, RouteVariant.SHORTEST, RouteVariant.TOLL_FREE)
+_TOP_UP_LABELS = {
+    RouteSource.FALLBACK_ECO: "a fuel-saving (eco) option",
+    RouteSource.FALLBACK_SHORTEST: "a shortest-distance option",
+    RouteSource.FALLBACK_TOLL_FREE: "a toll-free option",
+}
 # Display geometry tolerance (~100 ft): ~10x fewer points, risk math uses full detail.
 DISPLAY_TOLERANCE_MILES = 0.02
 
@@ -184,16 +195,29 @@ class TripPlanningService:
     # -- steps -----------------------------------------------------------------
 
     def _collect_routes(self, request: TripRequest, departure: datetime) -> list[ProviderRoute]:
-        """Up to three distinct routes; one disclosed shortest-distance top-up if needed."""
+        """Up to three distinct routes.
+
+        The provider's own alternatives come first. If they are fewer than three,
+        extra routes are asked for one kind at a time (eco, shortest, toll-free),
+        stopping as soon as there are three distinct routes. Each extra route is
+        labelled with its kind. A failed extra request is skipped: the routes
+        already found are still a valid answer.
+        """
         o, d = request.origin, request.destination
         routes = add_distinct_routes(
             [], self.routing.get_routes(o, d, departure, RouteVariant.DEFAULT)
         )
-        if 0 < len(routes) < TARGET_ROUTE_COUNT:
-            extra = self.routing.get_routes(o, d, departure, RouteVariant.SHORTEST)
-            routes = add_distinct_routes(routes, extra)
         if not routes:
             raise RouteNotFoundError("No route was found between these places.")
+        for variant in TOP_UP_VARIANTS:
+            if len(routes) >= TARGET_ROUTE_COUNT:
+                break
+            try:
+                extra = self.routing.get_routes(o, d, departure, variant)
+            except (RoutingServiceError, RouteNotFoundError) as exc:
+                logger.warning("Extra %s route skipped: %s", variant, exc.__class__.__name__)
+                continue
+            routes = add_distinct_routes(routes, extra)
         return routes[:TARGET_ROUTE_COUNT]
 
     def _fetch_forecasts(
@@ -299,11 +323,13 @@ def _with_name(route: PlannedRoute, name: str) -> PlannedRoute:
 
 def _routes_note(routes: list[PlannedRoute]) -> str | None:
     notes = []
-    fallback = [r.name for r in routes if r.source == RouteSource.FALLBACK_SHORTEST]
-    if fallback:
+    extras = [
+        f"{r.name} is {_TOP_UP_LABELS[r.source]}" for r in routes if r.source in _TOP_UP_LABELS
+    ]
+    if extras:
         notes.append(
-            f"{', '.join(fallback)} is a shortest-distance option, added because the routing "
-            "provider returned fewer than three distinct routes."
+            f"{' and '.join(extras)}, added because the routing provider returned fewer than "
+            "three distinct routes."
         )
     if len(routes) < TARGET_ROUTE_COUNT:
         count = len(routes)

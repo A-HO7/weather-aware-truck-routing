@@ -26,7 +26,9 @@ class RouteSource(StrEnum):
 
     PROVIDER_PRIMARY = "provider_primary"
     PROVIDER_ALTERNATIVE = "provider_alternative"
+    FALLBACK_ECO = "fallback_eco"
     FALLBACK_SHORTEST = "fallback_shortest"
+    FALLBACK_TOLL_FREE = "fallback_toll_free"
 
 
 @dataclass(frozen=True)
