@@ -154,6 +154,19 @@ class TestFailuresNeverExposeTheKey:
             client(recorder).get_routes(CHICAGO, NEW_YORK, DEPARTURE, RouteVariant.DEFAULT)
         assert SECRET not in str(exc.value)
 
+    def test_slow_answer_is_not_sent_again(self):
+        # TomTom was still computing; a second identical request would only double the wait.
+        recorder = Recorder(httpx.ReadTimeout("slow"), ok(tomtom_route()))
+        with pytest.raises(RoutingServiceError, match="did not answer in time") as exc:
+            client(recorder).get_routes(CHICAGO, NEW_YORK, DEPARTURE, RouteVariant.DEFAULT)
+        assert len(recorder.requests) == 1
+        assert SECRET not in str(exc.value)
+
+    def test_long_routes_get_a_longer_wait(self):
+        routing = TomTomRoutingClient(SECRET)
+        assert routing.http.timeout.read == 45.0
+        assert routing.http.timeout.connect == 5.0
+
     def test_repr_hides_the_key(self):
         assert SECRET not in repr(client(Recorder()))
 

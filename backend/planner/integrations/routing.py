@@ -42,6 +42,12 @@ class RouteVariant(StrEnum):
     SHORTEST = "shortest"  # one shortest-distance route, used as a disclosed top-up
 
 
+# Long truck routes with alternatives take TomTom a while. Live tests (December 2026):
+# Chicago -> New York 4 s, New York -> Miami 14 s, Key West -> Seattle (the longest
+# trip in the lower 48 states) 23 s. 45 s leaves about twice that as a margin.
+ROUTING_TIMEOUT = httpx.Timeout(45.0, connect=5.0)
+
+
 class RoutingServiceError(Exception):
     """The routing provider failed or returned an unusable response."""
 
@@ -71,7 +77,7 @@ class TomTomRoutingClient:
             raise RoutingNotConfiguredError("TOMTOM_API_KEY is not set.")
         self._api_key = api_key
         self.base_url = base_url.rstrip("/")
-        self.http = http_client or new_client()
+        self.http = http_client or new_client(ROUTING_TIMEOUT)
         self.cache = cache
         self.max_attempts = max_attempts
         self.backoff_seconds = backoff_seconds
@@ -125,6 +131,7 @@ class TomTomRoutingClient:
             max_attempts=self.max_attempts,
             backoff_seconds=self.backoff_seconds,
             sleep=self.sleep,
+            retry_read_timeouts=False,
         )
         if response.status_code == 200:
             if len(response.content) > MAX_RESPONSE_BYTES:

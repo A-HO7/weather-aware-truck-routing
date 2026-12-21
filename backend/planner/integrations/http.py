@@ -12,8 +12,8 @@ RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 DEFAULT_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 
-def new_client() -> httpx.Client:
-    return httpx.Client(timeout=DEFAULT_TIMEOUT)
+def new_client(timeout: httpx.Timeout = DEFAULT_TIMEOUT) -> httpx.Client:
+    return httpx.Client(timeout=timeout)
 
 
 def get_with_retries(
@@ -26,16 +26,25 @@ def get_with_retries(
     max_attempts: int,
     backoff_seconds: float,
     sleep: Callable[[float], None],
+    retry_read_timeouts: bool = True,
 ) -> httpx.Response:
     """GET with retries on network errors, 429, and 5xx.
 
     Returns the first response that is not retryable (the caller interprets 4xx).
     Raises ``error`` once every attempt has failed.
+
+    With ``retry_read_timeouts=False`` a request that timed out waiting for the
+    answer is not sent again: the provider was still working on it, so a retry
+    would only double the wait before the same failure.
     """
     last_problem = "unknown error"
     for attempt in range(1, max_attempts + 1):
         try:
             response = http.get(url, params=params)
+        except httpx.ReadTimeout as exc:
+            if not retry_read_timeouts:
+                raise error(f"{provider} did not answer in time.") from exc
+            last_problem = f"network error: {exc.__class__.__name__}"
         except httpx.TransportError as exc:
             last_problem = f"network error: {exc.__class__.__name__}"
         else:
