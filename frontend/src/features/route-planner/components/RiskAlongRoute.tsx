@@ -1,4 +1,5 @@
 import { Box, Typography } from '@mui/material';
+import { memo } from 'react';
 
 import type { RouteOption } from '../types/route';
 import { formatMiles } from '../utils/format';
@@ -9,7 +10,11 @@ import { RiskBar } from './common/RiskBar';
 import { RiskDot } from './common/RiskDot';
 
 /** The selected route's risk segments drawn to scale: shows *where* risk occurs. */
-export function RiskAlongRoute({ route }: { route: RouteOption | null }) {
+export const RiskAlongRoute = memo(function RiskAlongRoute({
+  route,
+}: {
+  route: RouteOption | null;
+}) {
   return (
     <Panel title="Risk along selected route" id="risk-along-route">
       {!route ? (
@@ -58,4 +63,4 @@ export function RiskAlongRoute({ route }: { route: RouteOption | null }) {
       )}
     </Panel>
   );
-}
+});

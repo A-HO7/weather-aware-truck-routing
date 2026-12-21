@@ -7,7 +7,7 @@ import {
   Paper,
   TextField,
 } from '@mui/material';
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, memo, useState } from 'react';
 
 import type { FieldErrors } from '../api/client';
 import type { CheckpointInterval, Place, RoutePlanRequest } from '../types/route';
@@ -33,7 +33,11 @@ const INTERVALS: CheckpointInterval[] = [10, 25, 50];
 const DEFAULT_INTERVAL: CheckpointInterval = 25;
 const PAST_TOLERANCE_MS = 15 * 60 * 1000;
 
-export function TripForm({ onSubmit, submitting, serverErrors = {} }: TripFormProps) {
+export const TripForm = memo(function TripForm({
+  onSubmit,
+  submitting,
+  serverErrors = {},
+}: TripFormProps) {
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
   const [departure, setDeparture] = useState(() => toLocalInputValue(nextFullHour()));
@@ -183,4 +187,4 @@ export function TripForm({ onSubmit, submitting, serverErrors = {} }: TripFormPr
       </Box>
     </Paper>
   );
-}
+});

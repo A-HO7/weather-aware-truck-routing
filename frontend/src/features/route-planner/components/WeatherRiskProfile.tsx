@@ -7,7 +7,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 
 import type { Checkpoint, RouteOption } from '../types/route';
 import { formatAverageRisk, formatMiles, formatPercent, formatRiskMiles } from '../utils/format';
@@ -35,7 +35,7 @@ type WeatherRiskProfileProps = {
 };
 
 /** Everything here describes the selected route. */
-export function WeatherRiskProfile({
+export const WeatherRiskProfile = memo(function WeatherRiskProfile({
   route,
   status,
   reason,
@@ -143,7 +143,7 @@ export function WeatherRiskProfile({
       )}
     </Panel>
   );
-}
+});
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

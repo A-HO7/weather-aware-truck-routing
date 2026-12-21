@@ -1,4 +1,5 @@
 import { Alert, Box, Skeleton, Stack, Typography } from '@mui/material';
+import { memo } from 'react';
 
 import type { RoutePlanResponse } from '../types/route';
 import { routeStatus } from '../utils/routeInsights';
@@ -17,7 +18,7 @@ const NO_RECOMMENDATION =
   'All routes are shown for reference.';
 
 /** Route cards in the order the backend returns them. Never re-sorted here. */
-export function RouteAlternatives({
+export const RouteAlternatives = memo(function RouteAlternatives({
   plan,
   loading,
   selectedRouteId,
@@ -70,4 +71,4 @@ export function RouteAlternatives({
       )}
     </Panel>
   );
-}
+});
