@@ -1,26 +1,50 @@
 import CalendarTodayOutlined from '@mui/icons-material/CalendarTodayOutlined';
-import { Box, Chip, Typography } from '@mui/material';
+import { Box, Chip, CircularProgress, Typography } from '@mui/material';
+
+import type { ApiStatus } from '../hooks/useHealth';
+import { formatDate } from '../utils/time';
 
 type AppHeaderProps = {
-  tripDate: Date;
+  apiStatus: ApiStatus;
+  /** Departure date once a plan exists, otherwise today. */
+  tripDate: Date | string;
 };
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const STATUS_TEXT: Record<ApiStatus, string> = {
+  checking: 'API: checking…',
+  waking: 'API: waking up…',
+  connected: 'API: connected',
+  unreachable: 'API: unreachable',
+};
 
-export function AppHeader({ tripDate }: AppHeaderProps) {
+const STATUS_DOT: Record<ApiStatus, string> = {
+  checking: 'grey.400',
+  waking: 'warning.light',
+  connected: 'success.light',
+  unreachable: 'error.light',
+};
+
+const headerChipSx = {
+  color: 'common.white',
+  borderColor: 'rgba(255,255,255,0.3)',
+  '& .MuiChip-icon': { color: 'common.white' },
+};
+
+export function AppHeader({ apiStatus, tripDate }: AppHeaderProps) {
   return (
     <Box
       component="header"
       sx={{
         bgcolor: 'brand.navy',
-        color: '#FFFFFF',
+        color: 'common.white',
         px: { xs: 2, md: 3 },
         pt: 2.5,
         pb: 7,
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'flex-start',
         justifyContent: 'space-between',
-        gap: 2,
+        gap: 1.5,
       }}
     >
       <Box>
@@ -31,16 +55,37 @@ export function AppHeader({ tripDate }: AppHeaderProps) {
           Weather intelligence for smarter route decisions
         </Typography>
       </Box>
-      <Chip
-        icon={<CalendarTodayOutlined sx={{ fontSize: 16 }} />}
-        label={dateFormat.format(tripDate)}
-        variant="outlined"
-        sx={{
-          color: '#FFFFFF',
-          borderColor: 'rgba(255,255,255,0.3)',
-          '& .MuiChip-icon': { color: '#FFFFFF' },
-        }}
-      />
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Chip
+          variant="outlined"
+          role="status"
+          aria-live="polite"
+          icon={
+            apiStatus === 'checking' || apiStatus === 'waking' ? (
+              <CircularProgress size={12} sx={{ color: 'common.white', ml: '8px !important' }} />
+            ) : (
+              <Box
+                component="span"
+                sx={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  bgcolor: STATUS_DOT[apiStatus],
+                  ml: '10px !important',
+                }}
+              />
+            )
+          }
+          label={STATUS_TEXT[apiStatus]}
+          sx={headerChipSx}
+        />
+        <Chip
+          variant="outlined"
+          icon={<CalendarTodayOutlined sx={{ fontSize: 16 }} />}
+          label={formatDate(tripDate)}
+          sx={headerChipSx}
+        />
+      </Box>
     </Box>
   );
 }
