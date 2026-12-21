@@ -126,6 +126,8 @@ REST_FRAMEWORK = {
         "route_plans_global": os.environ.get("THROTTLE_RATE_ROUTE_PLANS_GLOBAL", "400/day"),
         "geocode": os.environ.get("THROTTLE_RATE_GEOCODE", "60/min"),
         "geocode_global": os.environ.get("THROTTLE_RATE_GEOCODE_GLOBAL", "1500/day"),
+        "heatmaps": os.environ.get("THROTTLE_RATE_HEATMAPS", "10/min"),
+        "heatmaps_global": os.environ.get("THROTTLE_RATE_HEATMAPS_GLOBAL", "400/day"),
     },
     "EXCEPTION_HANDLER": "planner.api.errors.api_exception_handler",
     # Number of trusted reverse proxies in front of the app, so the throttle keys

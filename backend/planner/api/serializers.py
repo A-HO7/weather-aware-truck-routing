@@ -2,6 +2,7 @@
 
 import math
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 from django.conf import settings
 from django.utils import timezone
@@ -10,6 +11,7 @@ from rest_framework import serializers
 
 from planner.domain.sampling import haversine_miles
 from planner.domain.types import Coordinate, Place
+from planner.services.heatmap import Heatmap, HeatmapRequest, HeatmapRoute
 from planner.services.plan_trip import (
     PlannedCheckpoint,
     PlannedRoute,
@@ -54,6 +56,27 @@ class FiniteFloatField(serializers.FloatField):
         return value
 
 
+def validate_departure(value: datetime) -> datetime:
+    """Departure not in the past (15 minutes' grace) and its 48-hour horizon forecastable."""
+    now = timezone.now()
+    if value < now - PAST_DEPARTURE_TOLERANCE:
+        raise serializers.ValidationError("Departure can't be more than 15 minutes in the past.")
+    forecast_end = now + timedelta(days=settings.WEATHER_FORECAST_DAYS)
+    if value + HEATMAP_HORIZON > forecast_end:
+        latest = settings.WEATHER_FORECAST_DAYS * 24 - 48
+        raise serializers.ValidationError(
+            f"Departure must be within {latest} hours from now, so the 48-hour weather "
+            "forecast is available."
+        )
+    return value
+
+
+def validate_load_weight(value: float) -> float:
+    if value <= 0:
+        raise serializers.ValidationError("Load weight must be greater than 0 lb.")
+    return value
+
+
 class PlaceSerializer(serializers.Serializer):
     label = serializers.CharField(max_length=200)
     lat = FiniteFloatField(min_value=-90, max_value=90)
@@ -80,24 +103,10 @@ class RoutePlanRequestSerializer(serializers.Serializer):
     checkpoint_interval_miles = serializers.ChoiceField(choices=[10, 25, 50], default=25)
 
     def validate_load_weight_lb(self, value: float) -> float:
-        if value <= 0:
-            raise serializers.ValidationError("Load weight must be greater than 0 lb.")
-        return value
+        return validate_load_weight(value)
 
     def validate_departure_time(self, value: datetime) -> datetime:
-        now = timezone.now()
-        if value < now - PAST_DEPARTURE_TOLERANCE:
-            raise serializers.ValidationError(
-                "Departure can't be more than 15 minutes in the past."
-            )
-        forecast_end = now + timedelta(days=settings.WEATHER_FORECAST_DAYS)
-        if value + HEATMAP_HORIZON > forecast_end:
-            latest = settings.WEATHER_FORECAST_DAYS * 24 - 48
-            raise serializers.ValidationError(
-                f"Departure must be within {latest} hours from now, so the 48-hour weather "
-                "forecast is available."
-            )
-        return value
+        return validate_departure(value)
 
     def validate(self, attrs: dict) -> dict:
         origin, destination = attrs["origin"], attrs["destination"]
@@ -118,6 +127,98 @@ class RoutePlanRequestSerializer(serializers.Serializer):
             departure_time=data["departure_time"],
             load_weight_lb=data["load_weight_lb"],
             checkpoint_interval_miles=int(data["checkpoint_interval_miles"]),
+        )
+
+
+# --- Heatmap request ----------------------------------------------------------
+
+HEATMAP_MAX_ROUTES = 3
+HEATMAP_MAX_POINTS_PER_ROUTE = 500
+HEATMAP_MAX_POINTS_TOTAL = 1500
+
+
+class LineStringField(serializers.Field):
+    """A route line: ``[[lon, lat], ...]`` with finite, in-range numbers.
+
+    Coordinates are rounded to five decimals (about 1 m), more than the heatmap needs.
+    """
+
+    default_error_messages = {
+        "not_a_list": "Send the route line as a list of [lon, lat] pairs.",
+        "length": f"A route line needs 2 to {HEATMAP_MAX_POINTS_PER_ROUTE} points.",
+        "pair": "Each point must be a [lon, lat] pair of numbers.",
+        "range": "Longitude must be within ±180 and latitude within ±90.",
+    }
+
+    def to_internal_value(self, data) -> tuple[Coordinate, ...]:
+        if not isinstance(data, list):
+            self.fail("not_a_list")
+        if not 2 <= len(data) <= HEATMAP_MAX_POINTS_PER_ROUTE:
+            self.fail("length")
+        points = []
+        for item in data:
+            if not isinstance(item, list) or len(item) != 2 or not all(_is_number(v) for v in item):
+                self.fail("pair")
+            lon, lat = float(item[0]), float(item[1])
+            if not (math.isfinite(lon) and math.isfinite(lat)):
+                self.fail("pair")
+            if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+                self.fail("range")
+            points.append((round(lon, 5), round(lat, 5)))
+        return tuple(points)
+
+    def to_representation(self, value):
+        return [list(point) for point in value]
+
+
+def _is_number(value) -> bool:
+    # bool is an int in Python; true/false are not coordinates.
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+class HeatmapRouteSerializer(serializers.Serializer):
+    id = serializers.RegexField(r"^[a-z0-9-]{1,20}$")
+    coordinates = LineStringField()
+
+    def validate_coordinates(self, value: tuple[Coordinate, ...]) -> tuple[Coordinate, ...]:
+        if _line_length_miles(value) <= 0:
+            raise serializers.ValidationError("A route line must have a positive length.")
+        return value
+
+
+def _line_length_miles(points: tuple[Coordinate, ...]) -> float:
+    return sum(haversine_miles(a, b) for a, b in pairwise(points))
+
+
+class HeatmapRequestSerializer(serializers.Serializer):
+    departure_time = AwareDateTimeField()
+    load_weight_lb = FiniteFloatField()
+    routes = serializers.ListField(
+        child=HeatmapRouteSerializer(), min_length=1, max_length=HEATMAP_MAX_ROUTES
+    )
+
+    def validate_load_weight_lb(self, value: float) -> float:
+        return validate_load_weight(value)
+
+    def validate_departure_time(self, value: datetime) -> datetime:
+        return validate_departure(value)
+
+    def validate_routes(self, routes: list[dict]) -> list[dict]:
+        ids = [route["id"] for route in routes]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Route ids must be unique.")
+        if sum(len(route["coordinates"]) for route in routes) > HEATMAP_MAX_POINTS_TOTAL:
+            raise serializers.ValidationError(
+                f"Send at most {HEATMAP_MAX_POINTS_TOTAL} points across all routes."
+            )
+        return routes
+
+    def to_heatmap_request(self) -> HeatmapRequest:
+        data = self.validated_data
+        return HeatmapRequest(
+            departure_time=data["departure_time"],
+            load_weight_lb=data["load_weight_lb"],
+            routes=tuple(HeatmapRoute(r["id"], r["coordinates"]) for r in data["routes"]),
         )
 
 
@@ -196,4 +297,22 @@ def serialize_trip_plan(plan: TripPlan) -> dict:
             {"decided_by": reason.decided_by, "text": reason.text} if reason else None
         ),
         "routes_note": plan.routes_note,
+    }
+
+
+def serialize_heatmap(heatmap: Heatmap) -> dict:
+    return {
+        "forecast_start_time": _time(heatmap.forecast_start_time),
+        "sample_spacing_miles": heatmap.sample_spacing_miles,
+        "lateral_offset_miles": heatmap.lateral_offset_miles,
+        "samples": [
+            {
+                "id": sample.id,
+                "route_ids": list(sample.route_ids),
+                "coordinates": _coord(sample.coordinate),
+                "distance_miles": round(sample.distance_miles, 1),
+                "risk_codes": list(sample.risk_codes),
+            }
+            for sample in heatmap.samples
+        ],
     }

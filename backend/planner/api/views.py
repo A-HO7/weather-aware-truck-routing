@@ -8,7 +8,9 @@ from rest_framework.views import APIView
 
 from planner.api.serializers import (
     GeocodeQuerySerializer,
+    HeatmapRequestSerializer,
     RoutePlanRequestSerializer,
+    serialize_heatmap,
     serialize_trip_plan,
 )
 from planner.api.throttling import (
@@ -16,6 +18,7 @@ from planner.api.throttling import (
     ClientScopedRateThrottle,
     FirstRefusalThrottling,
     GlobalGeocodeThrottle,
+    GlobalHeatmapThrottle,
     GlobalRoutePlanThrottle,
 )
 from planner.integrations.geocoding import GeocodingNotConfiguredError, GeocodingServiceError
@@ -29,7 +32,11 @@ from planner.integrations.weather import (
     WeatherBusyError,
     WeatherServiceError,
 )
-from planner.services.factory import build_geocoder, build_trip_planning_service
+from planner.services.factory import (
+    build_geocoder,
+    build_heatmap_service,
+    build_trip_planning_service,
+)
 from planner.services.plan_trip import WeatherDataError
 
 logger = logging.getLogger(__name__)
@@ -37,6 +44,23 @@ logger = logging.getLogger(__name__)
 
 def error_response(http_status: int, code: str, detail: str) -> Response:
     return Response({"code": code, "detail": detail}, status=http_status)
+
+
+def weather_error_response(exc: WeatherServiceError) -> Response:
+    if isinstance(exc, WeatherBusyError):
+        response = error_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "weather_busy",
+            "The weather service is busy right now. Please try again shortly.",
+        )
+        response["Retry-After"] = str(exc.retry_after_seconds)
+        return response
+    logger.exception("Weather provider failed")
+    return error_response(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "weather_unavailable",
+        "The weather service is unavailable. Please try again shortly.",
+    )
 
 
 class HealthView(FirstRefusalThrottling, APIView):
@@ -80,25 +104,46 @@ class RoutePlanView(FirstRefusalThrottling, APIView):
                 "This trip needs weather at too many places. "
                 "Choose a 25- or 50-mile checkpoint interval.",
             )
-        except WeatherBusyError as exc:
-            response = error_response(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "weather_busy",
-                "The weather service is busy right now. Please try again shortly.",
-            )
-            response["Retry-After"] = str(exc.retry_after_seconds)
-            return response
-        except WeatherServiceError:
-            logger.exception("Weather provider failed")
-            return error_response(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "weather_unavailable",
-                "The weather service is unavailable. Please try again shortly.",
-            )
+        except WeatherServiceError as exc:
+            return weather_error_response(exc)
         except WeatherDataError as exc:
             return error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.code, str(exc))
 
         return Response(serialize_trip_plan(plan))
+
+
+class HeatmapView(FirstRefusalThrottling, APIView):
+    """POST /api/v1/route-plans/heatmap/ — corridor weather risk for hours 0–48.
+
+    Called after the route results are shown, with the route lines from that
+    response. The service is stateless, so the lines are sent back; they are
+    checked strictly (size, count, finite in-range numbers) before any work.
+    """
+
+    throttle_classes = [ClientRateThrottle, ClientScopedRateThrottle, GlobalHeatmapThrottle]
+    throttle_scope = "heatmaps"
+    MAX_BODY_BYTES = 64 * 1024
+
+    def post(self, request: Request) -> Response:
+        if len(request.body) > self.MAX_BODY_BYTES:
+            return error_response(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                "payload_too_large",
+                "The route lines are too large. Simplify them before sending.",
+            )
+        serializer = HeatmapRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            heatmap = build_heatmap_service().build(serializer.to_heatmap_request())
+        except WeatherServiceError as exc:
+            return weather_error_response(exc)
+        except ValueError:
+            return error_response(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "routes_too_long",
+                "These routes are too long for the weather heatmap.",
+            )
+        return Response(serialize_heatmap(heatmap))
 
 
 class GeocodeView(FirstRefusalThrottling, APIView):

@@ -61,6 +61,10 @@ class GlobalGeocodeThrottle(SharedRateThrottle):
     scope = "geocode_global"
 
 
+class GlobalHeatmapThrottle(SharedRateThrottle):
+    scope = "heatmaps_global"
+
+
 class FirstRefusalThrottling:
     """APIView mixin: stop checking limits at the first one that refuses.
 
