@@ -11,6 +11,10 @@ const brand = {
   background: '#F2F4F3',
   surface: '#FFFFFF',
   border: '#DFE5E3',
+  /** Neutral line under every route's risk colours on the map. */
+  routeCasing: '#4F5F66',
+  /** Soft wash behind the selected route card. */
+  selectedWash: '#EAF3F0',
 };
 
 declare module '@mui/material/styles' {
@@ -49,6 +53,8 @@ export const theme = createTheme({
     risk: RISK_COLORS,
   },
   shape: { borderRadius: 12 },
+  // Desktop layout from 1280 px, tablet from 900 px (see the UI prompt).
+  breakpoints: { values: { xs: 0, sm: 600, md: 900, lg: 1280, xl: 1600 } },
   spacing: 8,
   typography: {
     fontFamily: '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif',

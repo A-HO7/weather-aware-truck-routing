@@ -1,71 +1,181 @@
-import { Box, Paper, Typography } from '@mui/material';
-import { useState, type ReactNode } from 'react';
+import { Alert, Box, Button, Paper, Typography } from '@mui/material';
+import { useState } from 'react';
 
+import type { ApiError } from '../features/route-planner/api/client';
 import { AppHeader } from '../features/route-planner/components/AppHeader';
+import { ForecastTimeline } from '../features/route-planner/components/ForecastTimeline';
+import { RouteMap } from '../features/route-planner/components/map/RouteMap';
+import type { CheckpointFocus } from '../features/route-planner/components/map/RouteOverlays';
+import { RiskAlongRoute } from '../features/route-planner/components/RiskAlongRoute';
+import { RouteAlternatives } from '../features/route-planner/components/RouteAlternatives';
+import { TripForm } from '../features/route-planner/components/TripForm';
+import { WeatherRiskProfile } from '../features/route-planner/components/WeatherRiskProfile';
+import { useApiStatus } from '../features/route-planner/hooks/useHealth';
+import { useRoutePlan } from '../features/route-planner/hooks/useRoutePlan';
+import type { RoutePlanRequest, RoutePlanResponse } from '../features/route-planner/types/route';
+import { routeStatus } from '../features/route-planner/utils/routeInsights';
 
-/**
- * Minimal Day 1 shell. Regions follow the reference layout: header → trip form →
- * route alternatives | map | weather risk profile → forecast timeline.
- * The real components replace these placeholders on Day 3.
- */
+type PlanResult = { plan: RoutePlanResponse; request: RoutePlanRequest };
+
 export function App() {
+  const apiStatus = useApiStatus();
+  const routePlan = useRoutePlan();
+  const [result, setResult] = useState<PlanResult | null>(null);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<CheckpointFocus | null>(null);
   const [today] = useState(() => new Date());
+
+  const plan = result?.plan ?? null;
+  const selectedId = plan ? resolveSelection(plan, selectedRouteId) : null;
+  const selectedRoute = plan?.routes.find((route) => route.id === selectedId) ?? null;
+  const selectedStatus =
+    plan && selectedRoute ? routeStatus(selectedRoute, plan.recommended_route_id) : null;
+  const selectedReason =
+    selectedStatus === 'recommended'
+      ? (plan?.recommendation_reason?.text ?? null)
+      : (selectedRoute?.ineligibility_reason ?? null);
+  const loading = routePlan.isPending;
+
+  function submit(request: RoutePlanRequest) {
+    setResult(null); // never show an old trip's results next to a new request
+    setFocus(null);
+    routePlan.mutate(request, {
+      onSuccess: (data) => {
+        setSelectedRouteId(null);
+        setResult({ plan: data, request });
+      },
+    });
+  }
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <AppHeader tripDate={today} />
+      <AppHeader apiStatus={apiStatus} tripDate={result?.request.departure_time ?? today} />
 
-      <Box component="main" sx={{ px: { xs: 2, md: 3 }, pb: 3, mt: -5 }}>
-        <Region title="Trip details" minHeight={88}>
-          Origin, destination, departure, cargo load, and sampling interval.
-        </Region>
+      <Box component="main" sx={{ px: { xs: 1.5, md: 3 }, pb: 3, mt: -5 }}>
+        <TripForm
+          onSubmit={submit}
+          submitting={loading}
+          serverErrors={routePlan.error?.fieldErrors}
+        />
+
+        <Box aria-live="polite" sx={{ '&:not(:empty)': { mt: 2 }, display: 'grid', gap: 1 }}>
+          {apiStatus === 'waking' && (
+            <Alert severity="info">
+              Starting the server. The first request after a quiet period can take a few seconds.
+            </Alert>
+          )}
+          {routePlan.error && (
+            <RequestError
+              error={routePlan.error}
+              onRetry={routePlan.variables ? () => submit(routePlan.variables) : undefined}
+            />
+          )}
+        </Box>
 
         <Box
           sx={{
             mt: 2,
             display: 'grid',
             gap: 2,
-            gridTemplateColumns: { xs: '1fr', lg: '25fr 55fr 20fr' },
+            gridTemplateColumns: {
+              xs: 'minmax(0, 1fr)',
+              md: 'minmax(280px, 1fr) minmax(0, 2fr)',
+              lg: 'minmax(300px, 25fr) minmax(0, 55fr) minmax(260px, 20fr)',
+            },
             gridTemplateAreas: {
-              xs: '"routes" "map" "timeline" "profile"',
-              lg: '"routes map profile" "routes timeline timeline"',
+              xs: '"left" "map" "timeline" "profile"',
+              md: '"left map" "left timeline" "profile profile"',
+              lg: '"left map profile" "left timeline timeline"',
             },
           }}
         >
-          <Region title="Route Alternatives" area="routes" minHeight={480}>
-            Enter a trip to compare routes.
-          </Region>
-          <Region title="Map" area="map" minHeight={480}>
-            Map appears here.
-          </Region>
-          <Region title="Weather Risk Profile" area="profile" minHeight={480}>
-            Select a route to see its weather risk.
-          </Region>
-          <Region title="Weather Forecast — Hours After Departure" area="timeline" minHeight={140}>
-            Forecast slider appears here.
-          </Region>
+          <Box
+            sx={{ gridArea: 'left', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}
+          >
+            <RouteAlternatives
+              plan={plan}
+              loading={loading}
+              selectedRouteId={selectedId}
+              onSelect={setSelectedRouteId}
+            />
+            <RiskAlongRoute route={selectedRoute} />
+          </Box>
+
+          <Paper
+            sx={{
+              gridArea: 'map',
+              p: 0,
+              height: { xs: '60vh', md: 540, lg: 'max(560px, calc(100vh - 380px))' },
+              minHeight: 360,
+              overflow: 'hidden',
+            }}
+          >
+            <RouteMap
+              plan={plan}
+              origin={result?.request.origin ?? null}
+              destination={result?.request.destination ?? null}
+              selectedRouteId={selectedId}
+              onSelectRoute={setSelectedRouteId}
+              focus={focus}
+            />
+          </Paper>
+
+          <Box sx={{ gridArea: 'profile', minWidth: 0, minHeight: 0 }}>
+            <WeatherRiskProfile
+              route={selectedRoute}
+              status={selectedStatus}
+              reason={selectedReason}
+              loading={loading}
+              onFocusCheckpoint={(id) => setFocus({ id, nonce: Date.now() })}
+            />
+          </Box>
+
+          <Box sx={{ gridArea: 'timeline', minWidth: 0 }}>
+            <ForecastTimeline hasPlan={Boolean(plan)} />
+          </Box>
         </Box>
+
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          component="p"
+          sx={{ mt: 2, textAlign: 'center' }}
+        >
+          Recommendations are based on weather forecasts and do not replace official road
+          restrictions or dispatch decisions.
+        </Typography>
       </Box>
     </Box>
   );
 }
 
-type RegionProps = {
-  title: string;
-  area?: string;
-  minHeight: number;
-  children: ReactNode;
-};
+/** The selected route if it is in this plan, else the recommended route, else the first. */
+function resolveSelection(plan: RoutePlanResponse, selectedId: string | null): string | null {
+  if (selectedId && plan.routes.some((route) => route.id === selectedId)) return selectedId;
+  return plan.recommended_route_id ?? plan.routes[0]?.id ?? null;
+}
 
-function Region({ title, area, minHeight, children }: RegionProps) {
+function RequestError({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
+  if (error.code === 'invalid_request') {
+    return <Alert severity="error">Please fix the highlighted fields and try again.</Alert>;
+  }
+  const wait = error.retryAfterSeconds
+    ? ` You can try again in about ${error.retryAfterSeconds} s.`
+    : '';
   return (
-    <Paper sx={{ p: 2, gridArea: area, minHeight }}>
-      <Typography variant="h2" component="h2" gutterBottom>
-        {title}
-      </Typography>
-      <Typography variant="body2" color="text.secondary">
-        {children}
-      </Typography>
-    </Paper>
+    <Alert
+      severity="error"
+      role="alert"
+      action={
+        onRetry && (
+          <Button color="inherit" size="small" onClick={onRetry}>
+            Retry
+          </Button>
+        )
+      }
+    >
+      {error.message}
+      {wait}
+    </Alert>
   );
 }
