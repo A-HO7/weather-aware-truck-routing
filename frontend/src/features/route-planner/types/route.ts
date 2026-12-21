@@ -3,7 +3,7 @@
  * Coordinates are GeoJSON order: [lon, lat]. All timestamps are UTC ISO strings.
  */
 
-import type { RiskLevel } from '../utils/risk';
+import type { RiskCode, RiskLevel } from '../utils/risk';
 
 export type LonLat = [number, number];
 
@@ -95,4 +95,30 @@ export interface GeocodeResult extends Place {
 export interface HealthResponse {
   status: 'ok';
   time: string;
+}
+
+export interface HeatmapRequest {
+  departure_time: string;
+  load_weight_lb: number;
+  routes: { id: string; coordinates: LonLat[] }[];
+}
+
+export interface HeatmapSample {
+  id: string;
+  /** Every route whose corridor uses this weather cell. */
+  route_ids: string[];
+  coordinates: LonLat;
+  /** Along the first route in `route_ids`. */
+  distance_miles: number;
+  /** 49 codes: forecast hours 0–48 after departure. 5 = Unknown. */
+  risk_codes: RiskCode[];
+}
+
+export interface HeatmapResponse {
+  /** The departure instant that hour 0 refers to. */
+  forecast_start_time: string;
+  sample_spacing_miles: number;
+  /** 0 when the corridor is a single row along the road. */
+  lateral_offset_miles: number;
+  samples: HeatmapSample[];
 }
