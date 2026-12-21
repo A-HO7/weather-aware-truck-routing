@@ -23,7 +23,9 @@ type RouteCardProps = {
 };
 
 const SOURCE_CAPTIONS: Partial<Record<RouteOption['source'], string>> = {
+  fallback_eco: 'Fuel-saving (eco) option',
   fallback_shortest: 'Shortest-distance option',
+  fallback_toll_free: 'Toll-free option',
 };
 
 export function RouteCard({ route, status, reason, selected, onSelect }: RouteCardProps) {
@@ -136,12 +138,19 @@ function Stat({ icon, text, label }: { icon: ReactNode; text: string; label?: st
   );
 }
 
+const RISK_MILES_HELP =
+  'miles of this route where the weather at the truck’s arrival time is at this level. ' +
+  'Routes are ranked by fewest Severe miles first, then fewest High miles.';
+
 function RiskMiles({ code, label, miles }: { code: RiskCode; label: string; miles: number }) {
   return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+    <Box
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}
+      title={`${label}: ${RISK_MILES_HELP}`}
+    >
       <RiskDot code={code} />
       <Typography variant="body2">
-        <Mono component="span">{formatRiskMiles(miles)}</Mono> {label}
+        {label}: <Mono component="span">{formatRiskMiles(miles)}</Mono>
       </Typography>
     </Box>
   );

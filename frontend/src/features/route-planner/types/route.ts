@@ -56,7 +56,12 @@ export interface RouteSummary {
   average_risk: number | null;
 }
 
-export type RouteSource = 'provider_primary' | 'provider_alternative' | 'fallback_shortest';
+export type RouteSource =
+  | 'provider_primary'
+  | 'provider_alternative'
+  | 'fallback_eco'
+  | 'fallback_shortest'
+  | 'fallback_toll_free';
 
 export interface RouteOption {
   id: string;
