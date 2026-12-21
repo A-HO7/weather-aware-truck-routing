@@ -12,6 +12,7 @@ import { TripForm } from '../features/route-planner/components/TripForm';
 import { WeatherRiskProfile } from '../features/route-planner/components/WeatherRiskProfile';
 import { useApiStatus } from '../features/route-planner/hooks/useHealth';
 import { useHeatmap, type HeatmapSource } from '../features/route-planner/hooks/useHeatmap';
+import { useTakingLong } from '../features/route-planner/hooks/useTakingLong';
 import { useRoutePlan } from '../features/route-planner/hooks/useRoutePlan';
 import type { RoutePlanRequest, RoutePlanResponse } from '../features/route-planner/types/route';
 import { routeStatus } from '../features/route-planner/utils/routeInsights';
@@ -39,6 +40,7 @@ export function App() {
       ? (plan?.recommendation_reason?.text ?? null)
       : (selectedRoute?.ineligibility_reason ?? null);
   const loading = routePlan.isPending;
+  const takingLong = useTakingLong(loading);
 
   const { mutate } = routePlan;
   // Stable callbacks, so the memoized panels skip re-rendering while the slider moves.
@@ -74,6 +76,12 @@ export function App() {
           {apiStatus === 'waking' && (
             <Alert severity="info">
               Starting the server. The first request after a quiet period can take a few seconds.
+            </Alert>
+          )}
+          {takingLong && (
+            <Alert severity="info">
+              Still working. Long trips take longer: the routing service can need up to a minute to
+              work out truck routes across the country.
             </Alert>
           )}
           {routePlan.error && (
