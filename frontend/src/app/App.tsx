@@ -59,6 +59,8 @@ export function App() {
     },
     [mutate],
   );
+  const { refetch: refetchHeatmap } = heatmap;
+  const retryHeatmap = useCallback(() => void refetchHeatmap(), [refetchHeatmap]);
   const focusCheckpoint = useCallback((id: string) => setFocus({ id, nonce: Date.now() }), []);
 
   return (
@@ -139,6 +141,8 @@ export function App() {
               focus={focus}
               heatmap={heatmap.data}
               heatmapLoading={heatmap.isFetching}
+              heatmapFailed={heatmap.isError}
+              onRetryHeatmap={retryHeatmap}
               forecastHour={forecastHour}
             />
           </Paper>
@@ -159,7 +163,7 @@ export function App() {
               heatmap={heatmap.data}
               loading={heatmap.isFetching}
               error={heatmap.error}
-              onRetry={() => void heatmap.refetch()}
+              onRetry={retryHeatmap}
               hour={forecastHour}
               onHourChange={setForecastHour}
               selectedRouteId={selectedId}

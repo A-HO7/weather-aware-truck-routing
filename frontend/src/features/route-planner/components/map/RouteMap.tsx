@@ -2,6 +2,7 @@ import CenterFocusStrongOutlined from '@mui/icons-material/CenterFocusStrongOutl
 import {
   Box,
   Button,
+  CircularProgress,
   IconButton,
   Paper,
   ToggleButton,
@@ -37,6 +38,8 @@ type RouteMapProps = {
   focus: CheckpointFocus | null;
   heatmap: HeatmapResponse | undefined;
   heatmapLoading: boolean;
+  heatmapFailed: boolean;
+  onRetryHeatmap: () => void;
   forecastHour: number;
 };
 
@@ -54,6 +57,8 @@ export function RouteMap({
   focus,
   heatmap,
   heatmapLoading,
+  heatmapFailed,
+  onRetryHeatmap,
   forecastHour,
 }: RouteMapProps) {
   const theme = useTheme();
@@ -213,6 +218,40 @@ export function RouteMap({
       >
         <MapLegend compact={compact} />
       </Box>
+
+      {plan && (heatmapLoading || (heatmapFailed && !heatmap)) && (
+        <Paper
+          role="status"
+          sx={{
+            position: 'absolute',
+            left: 12,
+            bottom: 36,
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            pl: 1.5,
+            pr: heatmapLoading ? 1.5 : 0.5,
+            py: 0.5,
+          }}
+        >
+          {heatmapLoading ? (
+            <>
+              <CircularProgress size={14} />
+              <Typography variant="caption">Loading corridor weather…</Typography>
+            </>
+          ) : (
+            <>
+              <Typography variant="caption" color="warning.dark">
+                Heatmap unavailable
+              </Typography>
+              <Button size="small" onClick={onRetryHeatmap}>
+                Retry
+              </Button>
+            </>
+          )}
+        </Paper>
+      )}
 
       {!plan && (
         <Box

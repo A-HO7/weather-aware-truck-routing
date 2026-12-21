@@ -39,6 +39,7 @@ export function useHeatmap(source: HeatmapSource | null) {
     staleTime: Infinity,
     gcTime: 5 * 60_000,
     retry: (failureCount, error) => failureCount < 1 && error.isTransient,
-    retryDelay: (_attempt, error) => Math.min((error.retryAfterSeconds ?? 2) * 1000, 30_000),
+    // Wait as long as the server asks (its weather budget counts per minute).
+    retryDelay: (_attempt, error) => Math.min((error.retryAfterSeconds ?? 2) * 1000, 60_000),
   });
 }
