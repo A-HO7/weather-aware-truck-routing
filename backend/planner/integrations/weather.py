@@ -35,6 +35,7 @@ CHECKPOINT_GRID_DEGREES = 0.01
 HEATMAP_GRID_DEGREES = 0.1
 DEFAULT_MAX_POINTS = 450
 CACHE_TTL_SECONDS = 15 * 60
+PROVIDER_BUSY_RETRY_SECONDS = 60  # Open-Meteo's limits are per minute
 _HOURLY_VARIABLES = "wind_speed_10m,rain,showers,snowfall"
 
 
@@ -186,16 +187,26 @@ class OpenMeteoClient:
             raise WeatherServiceError("Open-Meteo returned an unexpected response.") from exc
 
     def _get_with_retries(self, params: dict) -> dict | list:
-        response = get_with_retries(
-            self.http,
-            self.base_url,
-            params,
-            provider="Open-Meteo",
-            error=WeatherServiceError,
-            max_attempts=self.max_attempts,
-            backoff_seconds=self.backoff_seconds,
-            sleep=self.sleep,
-        )
+        try:
+            response = get_with_retries(
+                self.http,
+                self.base_url,
+                params,
+                provider="Open-Meteo",
+                error=WeatherServiceError,
+                max_attempts=self.max_attempts,
+                backoff_seconds=self.backoff_seconds,
+                sleep=self.sleep,
+            )
+        except WeatherServiceError as exc:
+            # Open-Meteo's own limit (it counts per minute, and the host's outgoing IP
+            # may be shared): tell the user when to try again instead of "unavailable".
+            if getattr(exc, "last_status", None) == 429:
+                logger.warning("Open-Meteo is rate limiting this server")
+                raise WeatherBusyError(
+                    "Open-Meteo is rate limiting requests.", PROVIDER_BUSY_RETRY_SECONDS
+                ) from exc
+            raise
         if response.status_code != 200:
             raise WeatherServiceError(f"Open-Meteo rejected the request: {error_reason(response)}")
         try:

@@ -38,6 +38,7 @@ def get_with_retries(
     would only double the wait before the same failure.
     """
     last_problem = "unknown error"
+    last_status = None
     for attempt in range(1, max_attempts + 1):
         try:
             response = http.get(url, params=params)
@@ -50,10 +51,13 @@ def get_with_retries(
         else:
             if response.status_code not in RETRYABLE_STATUS:
                 return response
+            last_status = response.status_code
             last_problem = f"HTTP {response.status_code}"
         if attempt < max_attempts:
             sleep(backoff_seconds * 2 ** (attempt - 1))
-    raise error(f"{provider} unavailable after {max_attempts} attempts ({last_problem}).")
+    failure = error(f"{provider} unavailable after {max_attempts} attempts ({last_problem}).")
+    failure.last_status = last_status  # lets callers tell "rate limited" from "down"
+    raise failure
 
 
 def error_reason(response: httpx.Response) -> str:

@@ -139,6 +139,13 @@ def test_network_errors_are_retried():
     assert len(recorder.requests) == 2
 
 
+def test_open_meteo_rate_limit_becomes_busy_with_retry_time():
+    recorder = Recorder(*[httpx.Response(429)] * 3)
+    with pytest.raises(WeatherBusyError) as exc:
+        client(recorder).get_hourly_forecasts([(-80.0, 40.0)], START, END)
+    assert exc.value.retry_after_seconds == 60
+
+
 def test_gives_up_after_bounded_retries():
     recorder = Recorder(*[httpx.Response(503)] * 3)
     with pytest.raises(WeatherServiceError, match="after 3 attempts"):
