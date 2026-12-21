@@ -10,8 +10,21 @@ import { PANES } from './mapPanes';
 
 // Circles are painted solid and the whole heatmap pane is translucent (see
 // PANES.heatmap), so overlapping circles form an even band instead of darker rings.
-const SELECTED_OPACITY = 1;
-const OTHER_OPACITY = 0.35;
+// Low is kept faint and risk levels strong, so bad weather stands out like on a
+// weather map; other routes' corridors are fainter than the selected one.
+const LEVEL_OPACITY: Record<RiskCode, number> = { 0: 0.3, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0.6 };
+const OTHER_ROUTE_FACTOR = 0.6;
+
+function styleFor(code: RiskCode, own: boolean): L.PathOptions {
+  return {
+    fillColor: RISK_COLORS[code],
+    fillOpacity: LEVEL_OPACITY[code] * (own ? 1 : OTHER_ROUTE_FACTOR),
+  };
+}
+
+function isRisky(code: RiskCode): boolean {
+  return code !== 0 && code !== UNKNOWN_CODE;
+}
 
 type HeatmapLayerProps = {
   heatmap: HeatmapResponse;
@@ -25,7 +38,17 @@ type Drawn = {
   group: L.LayerGroup;
   circles: L.Circle[];
   codes: RiskCode[]; // the code each circle is currently painted with
+  own: boolean[]; // whether each circle belongs to the selected route's corridor
 };
+
+/** Draw risky samples above Low ones, the selected route's on top. */
+function raiseRisky({ circles, codes, own }: Drawn) {
+  for (const mine of [false, true]) {
+    circles.forEach((circle, i) => {
+      if (own[i] === mine && isRisky(codes[i])) circle.bringToFront();
+    });
+  }
+}
 
 /**
  * Corridor heatmap drawn directly with Leaflet, outside React's render cycle.
@@ -63,9 +86,8 @@ export function HeatmapLayer({
         renderer,
         radius,
         stroke: false,
-        fillColor: RISK_COLORS[code],
-        fillOpacity: SELECTED_OPACITY,
         bubblingMouseEvents: false,
+        ...styleFor(code, true),
       });
       // Built when opened, so it always shows the current hour.
       circle.bindPopup(() => samplePopup(sample, heatmap, hourRef.current, namesRef.current), {
@@ -73,7 +95,12 @@ export function HeatmapLayer({
       });
       return circle;
     });
-    drawn.current = { group: L.layerGroup(circles), circles, codes };
+    drawn.current = {
+      group: L.layerGroup(circles),
+      circles,
+      codes,
+      own: circles.map(() => true),
+    };
     return () => {
       drawn.current?.group.remove();
       drawn.current = null;
@@ -89,16 +116,16 @@ export function HeatmapLayer({
     else group.remove();
   }, [map, visible, heatmap]);
 
-  // Emphasise the selected route's corridor and draw it above the others.
+  // Emphasise the selected route's corridor.
   useEffect(() => {
     const current = drawn.current;
     if (!current) return;
     heatmap.samples.forEach((sample, i) => {
       const own = !selectedRouteId || sample.route_ids.includes(selectedRouteId);
-      const circle = current.circles[i];
-      circle.setStyle({ fillOpacity: own ? SELECTED_OPACITY : OTHER_OPACITY });
-      if (own) circle.bringToFront();
+      current.own[i] = own;
+      current.circles[i].setStyle(styleFor(current.codes[i], own));
     });
+    raiseRisky(current);
   }, [heatmap, selectedRouteId]);
 
   // Repaint for the selected hour, at most once per frame.
@@ -109,17 +136,20 @@ export function HeatmapLayer({
       const current = drawn.current;
       if (!current) return;
       const shownHour = hourRef.current;
+      let riskChanged = false;
       heatmap.samples.forEach((sample, i) => {
         const code = codeAt(sample, shownHour);
         const circle = current.circles[i];
         if (code !== current.codes[i]) {
+          riskChanged ||= isRisky(code);
           current.codes[i] = code;
-          circle.setStyle({ fillColor: RISK_COLORS[code] });
+          circle.setStyle(styleFor(code, current.own[i]));
         }
         if (circle.isPopupOpen()) {
           circle.setPopupContent(samplePopup(sample, heatmap, shownHour, namesRef.current));
         }
       });
+      if (riskChanged) raiseRisky(current);
     });
   }, [hour, heatmap]);
 

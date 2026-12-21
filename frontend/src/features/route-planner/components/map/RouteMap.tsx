@@ -15,7 +15,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { MapContainer, Pane, TileLayer, useMap } from 'react-leaflet';
 
 import type { HeatmapResponse, Place, RoutePlanResponse } from '../../types/route';
+import { forecastTime } from '../../utils/heatmap';
 import { RISK_COLORS } from '../../utils/risk';
+import { formatDateTime } from '../../utils/time';
 import { HeatmapLayer } from './HeatmapLayer';
 import { routesBounds } from './mapGeometry';
 import { MapLegend } from './MapLegend';
@@ -218,6 +220,28 @@ export function RouteMap({
       >
         <MapLegend compact={compact} />
       </Box>
+
+      {plan && heatmap && showHeatmap && !heatmapLoading && (
+        <Paper
+          sx={{
+            position: 'absolute',
+            left: 12,
+            bottom: 36,
+            zIndex: 1000,
+            px: 1.5,
+            py: 0.5,
+            maxWidth: 'calc(100% - 24px)',
+          }}
+        >
+          <Typography variant="caption" component="p">
+            <strong>Corridor weather at +{forecastHour}h</strong> ·{' '}
+            {formatDateTime(forecastTime(heatmap, forecastHour))}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" component="p">
+            Use the forecast slider below to see other hours.
+          </Typography>
+        </Paper>
+      )}
 
       {plan && (heatmapLoading || (heatmapFailed && !heatmap)) && (
         <Paper
