@@ -1,0 +1,275 @@
+import { Box, Typography, useTheme } from '@mui/material';
+import type L from 'leaflet';
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  CircleMarker,
+  FeatureGroup,
+  Marker,
+  Polyline,
+  Popup,
+  Tooltip,
+  useMap,
+} from 'react-leaflet';
+
+import type { Checkpoint, Place, RouteOption, RoutePlanResponse } from '../../types/route';
+import { formatAverageRisk, formatMiles, formatRiskMiles } from '../../utils/format';
+import { averageRiskLabel, RISK_COLORS, riskCode, riskColor, riskLabel } from '../../utils/risk';
+import { driversText, routeStatus, routeTitle, STATUS_LABELS } from '../../utils/routeInsights';
+import { formatDateTime, formatDuration } from '../../utils/time';
+import { Mono } from '../common/Mono';
+import { RiskDot } from '../common/RiskDot';
+import { toLatLng, toLatLngs } from './mapGeometry';
+import { PANES } from './mapPanes';
+import { destinationIcon, startIcon } from './markerIcons';
+
+export type CheckpointFocus = { id: string; nonce: number };
+
+type RouteOverlaysProps = {
+  plan: RoutePlanResponse;
+  origin: Place | null;
+  destination: Place | null;
+  selectedRouteId: string | null;
+  onSelectRoute: (routeId: string) => void;
+  showRoutes: boolean;
+  showCheckpoints: boolean;
+  focus: CheckpointFocus | null;
+};
+
+/** Route lines, start/end markers, and the selected route's checkpoints. */
+export function RouteOverlays({
+  plan,
+  origin,
+  destination,
+  selectedRouteId,
+  onSelectRoute,
+  showRoutes,
+  showCheckpoints,
+  focus,
+}: RouteOverlaysProps) {
+  const theme = useTheme();
+  const icons = useMemo(
+    () => ({
+      start: startIcon(theme.palette.brand.navy),
+      end: destinationIcon(theme.palette.brand.ink),
+    }),
+    [theme],
+  );
+  const selected = plan.routes.find((route) => route.id === selectedRouteId) ?? null;
+
+  return (
+    <>
+      {showRoutes &&
+        plan.routes.map((route) => (
+          <RouteLine
+            // Remount when selection changes so the line moves to the selected pane.
+            key={`${route.id}-${route.id === selectedRouteId}`}
+            route={route}
+            selected={route.id === selectedRouteId}
+            recommended={route.id === plan.recommended_route_id}
+            status={STATUS_LABELS[routeStatus(route, plan.recommended_route_id)]}
+            onSelect={() => onSelectRoute(route.id)}
+          />
+        ))}
+
+      {showCheckpoints && selected && <CheckpointMarkers route={selected} focus={focus} />}
+
+      {origin && (
+        <Marker
+          position={[origin.lat, origin.lon]}
+          icon={icons.start}
+          pane={PANES.endpoints.name}
+          keyboard
+        >
+          <Tooltip direction="top">Start: {origin.label}</Tooltip>
+        </Marker>
+      )}
+      {destination && (
+        <Marker
+          position={[destination.lat, destination.lon]}
+          icon={icons.end}
+          pane={PANES.endpoints.name}
+          keyboard
+        >
+          <Tooltip direction="top">Destination: {destination.label}</Tooltip>
+        </Marker>
+      )}
+    </>
+  );
+}
+
+type RouteLineProps = {
+  route: RouteOption;
+  selected: boolean;
+  recommended: boolean;
+  status: string;
+  onSelect: () => void;
+};
+
+function RouteLine({ route, selected, recommended, status, onSelect }: RouteLineProps) {
+  const theme = useTheme();
+  const casing = useMemo(() => toLatLngs(route.geometry.coordinates), [route]);
+  const segments = useMemo(
+    () =>
+      route.risk_segments.map((s) => ({
+        key: s.from_mile,
+        color: riskColor(s.risk),
+        positions: toLatLngs(s.coordinates),
+      })),
+    [route],
+  );
+  const pane = selected ? PANES.selected.name : PANES.segments.name;
+  const casingColor = recommended ? theme.palette.primary.main : theme.palette.brand.routeCasing;
+
+  return (
+    <FeatureGroup eventHandlers={{ click: onSelect }}>
+      <Polyline
+        positions={casing}
+        pane={selected ? PANES.selected.name : PANES.casings.name}
+        pathOptions={{
+          color: casingColor,
+          weight: selected ? 11 : 8,
+          opacity: selected ? 0.95 : 0.45,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }}
+      />
+      {segments.map((segment) => (
+        <Polyline
+          key={segment.key}
+          positions={segment.positions}
+          pane={pane}
+          pathOptions={{
+            color: segment.color,
+            weight: selected ? 6 : 4,
+            opacity: selected ? 1 : 0.6,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }}
+        />
+      ))}
+      <Tooltip sticky>
+        <RouteSummaryContent route={route} status={status} />
+      </Tooltip>
+    </FeatureGroup>
+  );
+}
+
+function RouteSummaryContent({ route, status }: { route: RouteOption; status: string }) {
+  const s = route.summary;
+  return (
+    <Box sx={{ minWidth: 200 }}>
+      <Typography variant="h3" component="p">
+        {routeTitle(route)}
+      </Typography>
+      <Typography variant="caption" color="text.secondary">
+        {status}
+      </Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.5, mt: 0.5 }}>
+        <Typography variant="caption">Distance</Typography>
+        <Mono>{formatMiles(route.distance_miles)}</Mono>
+        <Typography variant="caption">Duration</Typography>
+        <Mono>{formatDuration(route.duration_seconds)}</Mono>
+        <Typography variant="caption">ETA</Typography>
+        <Mono>{formatDateTime(route.arrival_time)}</Mono>
+        <Typography variant="caption">Severe / High</Typography>
+        <Mono>
+          {formatRiskMiles(s.severe_miles)} / {formatRiskMiles(s.high_miles)}
+        </Mono>
+        <Typography variant="caption">No Travel</Typography>
+        <Mono>{formatRiskMiles(s.no_travel_miles)}</Mono>
+        <Typography variant="caption">Average risk</Typography>
+        <Mono>
+          {formatAverageRisk(s.average_risk)} ({averageRiskLabel(s.average_risk)})
+        </Mono>
+      </Box>
+    </Box>
+  );
+}
+
+function CheckpointMarkers({
+  route,
+  focus,
+}: {
+  route: RouteOption;
+  focus: CheckpointFocus | null;
+}) {
+  const map = useMap();
+  const theme = useTheme();
+  const markers = useRef(new Map<string, L.CircleMarker>());
+
+  useEffect(() => {
+    if (!focus) return;
+    const marker = markers.current.get(focus.id);
+    if (!marker) return;
+    map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 8), { duration: 0.6 });
+    map.once('moveend', () => marker.openPopup());
+  }, [focus, map]);
+
+  return route.checkpoints.map((cp) => (
+    <CircleMarker
+      key={cp.id}
+      ref={(marker) => {
+        if (marker) markers.current.set(cp.id, marker);
+        else markers.current.delete(cp.id);
+      }}
+      center={toLatLng(cp.coordinates)}
+      radius={5.5}
+      pane={PANES.checkpoints.name}
+      pathOptions={{
+        color: theme.palette.common.white,
+        weight: 2,
+        fillColor: RISK_COLORS[riskCode(cp.risk)],
+        fillOpacity: 1,
+      }}
+    >
+      <Popup>
+        <CheckpointPopup checkpoint={cp} via={route.via} />
+      </Popup>
+    </CircleMarker>
+  ));
+}
+
+function CheckpointPopup({ checkpoint: cp, via }: { checkpoint: Checkpoint; via: string | null }) {
+  const drivers = driversText(cp);
+  return (
+    <Box sx={{ minWidth: 190 }}>
+      <Typography variant="h3" component="p">
+        Checkpoint #{cp.index}
+      </Typography>
+      <Typography variant="caption" color="text.secondary">
+        {via ? `${via}, ` : ''}mile {Math.round(cp.distance_miles)}
+      </Typography>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'auto 1fr',
+          columnGap: 1.5,
+          rowGap: 0.25,
+          mt: 0.75,
+        }}
+      >
+        <Typography variant="caption">ETA</Typography>
+        <Mono>{formatDateTime(cp.eta)}</Mono>
+        <Typography variant="caption">Wind</Typography>
+        <Mono>{cp.wind_mph.toFixed(0)} mph</Mono>
+        <Typography variant="caption">Rain</Typography>
+        <Mono>{cp.rain_in_per_hour.toFixed(2)} in/hr</Mono>
+        <Typography variant="caption">Snowfall</Typography>
+        <Mono>{cp.snow_in_per_hour.toFixed(2)} in/hr</Mono>
+        <Typography variant="caption">Risk</Typography>
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+          <RiskDot code={riskCode(cp.risk)} size={8} />
+          <Typography variant="caption" sx={{ fontWeight: 600 }}>
+            {riskLabel(cp.risk)}
+          </Typography>
+        </Box>
+        {drivers && (
+          <>
+            <Typography variant="caption">Cause</Typography>
+            <Typography variant="caption">{drivers}</Typography>
+          </>
+        )}
+      </Box>
+    </Box>
+  );
+}

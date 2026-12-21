@@ -1,0 +1,241 @@
+import CenterFocusStrongOutlined from '@mui/icons-material/CenterFocusStrongOutlined';
+import {
+  Box,
+  Button,
+  IconButton,
+  Paper,
+  ToggleButton,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { useEffect, useState } from 'react';
+import { MapContainer, Pane, TileLayer, useMap } from 'react-leaflet';
+
+import type { Place, RoutePlanResponse } from '../../types/route';
+import { routesBounds } from './mapGeometry';
+import { MapLegend } from './MapLegend';
+import {
+  BASE_TILE_URL,
+  LABEL_TILE_URL,
+  PANES,
+  TILE_ATTRIBUTION,
+  US_CENTER,
+  US_ZOOM,
+} from './mapPanes';
+import { RouteOverlays, type CheckpointFocus } from './RouteOverlays';
+
+type RouteMapProps = {
+  plan: RoutePlanResponse | null;
+  origin: Place | null;
+  destination: Place | null;
+  selectedRouteId: string | null;
+  onSelectRoute: (routeId: string) => void;
+  focus: CheckpointFocus | null;
+};
+
+/**
+ * The map is created once. Route data and selection only change its overlays, and
+ * the toolbar and legend sit on top of it (outside Leaflet, so clicks never reach
+ * the map).
+ */
+export function RouteMap({
+  plan,
+  origin,
+  destination,
+  selectedRouteId,
+  onSelectRoute,
+  focus,
+}: RouteMapProps) {
+  const theme = useTheme();
+  const compact = useMediaQuery(theme.breakpoints.down('md'));
+  const [showRoutes, setShowRoutes] = useState(true);
+  const [showCheckpoints, setShowCheckpoints] = useState(true);
+  const [fitRequest, setFitRequest] = useState(0);
+
+  return (
+    <Box
+      sx={{
+        position: 'relative',
+        height: '100%',
+        minHeight: 'inherit',
+        borderRadius: 3,
+        overflow: 'hidden',
+        // Keep wrapped attribution lines clear of the rounded corner.
+        '& .leaflet-control-attribution': { pl: 1.5, borderTopLeftRadius: 6 },
+      }}
+    >
+      <MapContainer
+        center={US_CENTER}
+        zoom={US_ZOOM}
+        minZoom={3}
+        maxZoom={14}
+        zoomControl={false}
+        style={{ height: '100%', width: '100%' }}
+      >
+        <TileLayer url={BASE_TILE_URL} attribution={TILE_ATTRIBUTION} maxNativeZoom={16} />
+        {Object.values(PANES).map((pane) => (
+          <Pane
+            key={pane.name}
+            name={pane.name}
+            style={{
+              zIndex: pane.zIndex,
+              pointerEvents: pane === PANES.labels ? 'none' : undefined,
+            }}
+          >
+            {pane === PANES.labels && <TileLayer url={LABEL_TILE_URL} maxNativeZoom={16} />}
+          </Pane>
+        ))}
+        <MapController plan={plan} fitRequest={fitRequest} />
+        {plan && (
+          <RouteOverlays
+            plan={plan}
+            origin={origin}
+            destination={destination}
+            selectedRouteId={selectedRouteId}
+            onSelectRoute={onSelectRoute}
+            showRoutes={showRoutes}
+            showCheckpoints={showCheckpoints}
+            focus={focus}
+          />
+        )}
+      </MapContainer>
+
+      {/* Toolbar: layer toggles and fit (reference position: top left). */}
+      <Paper
+        sx={{
+          position: 'absolute',
+          top: 12,
+          left: 12,
+          zIndex: 1000,
+          p: 0.5,
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 0.5,
+          maxWidth: 'calc(100% - 24px)',
+        }}
+      >
+        <LayerToggle
+          label="Routes"
+          selected={showRoutes}
+          onChange={() => setShowRoutes((v) => !v)}
+        />
+        <LayerToggle
+          label="Checkpoints"
+          selected={showCheckpoints}
+          onChange={() => setShowCheckpoints((v) => !v)}
+        />
+        <Tooltip title="The corridor heatmap and forecast slider are added in the next build step.">
+          <span>
+            <LayerToggle
+              label="Risk heatmap"
+              selected={false}
+              disabled
+              onChange={() => undefined}
+            />
+          </span>
+        </Tooltip>
+        {compact ? (
+          <Tooltip title="Fit to routes">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Fit to routes"
+                onClick={() => setFitRequest((n) => n + 1)}
+                disabled={!plan}
+              >
+                <CenterFocusStrongOutlined fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        ) : (
+          <Button
+            size="small"
+            startIcon={<CenterFocusStrongOutlined fontSize="small" />}
+            onClick={() => setFitRequest((n) => n + 1)}
+            disabled={!plan}
+          >
+            Fit to routes
+          </Button>
+        )}
+      </Paper>
+
+      <Box
+        sx={{
+          position: 'absolute',
+          top: compact ? 60 : 12, // compact: below the toolbar, clear of the attribution
+          right: 12,
+          zIndex: 1000,
+        }}
+      >
+        <MapLegend compact={compact} />
+      </Box>
+
+      {!plan && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 900,
+            display: 'grid',
+            placeItems: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <Paper sx={{ px: 2.5, py: 1.5, bgcolor: 'rgba(255,255,255,0.92)' }}>
+            <Typography variant="body2" color="text.secondary">
+              Enter a trip to compare routes
+            </Typography>
+          </Paper>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+type LayerToggleProps = {
+  label: string;
+  selected: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+};
+
+function LayerToggle({ label, selected, onChange, disabled }: LayerToggleProps) {
+  return (
+    <ToggleButton
+      value={label}
+      size="small"
+      selected={selected}
+      onChange={onChange}
+      disabled={disabled}
+      sx={{ px: 1.25, py: 0.25, border: 0, borderRadius: 1.5, fontSize: 13 }}
+    >
+      {label}
+    </ToggleButton>
+  );
+}
+
+/** Fits the map to the routes when a plan arrives or on request; keeps size in sync. */
+function MapController({
+  plan,
+  fitRequest,
+}: {
+  plan: RoutePlanResponse | null;
+  fitRequest: number;
+}) {
+  const map = useMap();
+
+  useEffect(() => {
+    const bounds = plan ? routesBounds(plan.routes) : null;
+    if (bounds) map.fitBounds(bounds, { padding: [48, 48] });
+  }, [map, plan, fitRequest]);
+
+  useEffect(() => {
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+
+  return null;
+}
