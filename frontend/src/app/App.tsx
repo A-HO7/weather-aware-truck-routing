@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Paper, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { ApiError } from '../features/route-planner/api/client';
 import { AppHeader } from '../features/route-planner/components/AppHeader';
@@ -11,11 +11,12 @@ import { RouteAlternatives } from '../features/route-planner/components/RouteAlt
 import { TripForm } from '../features/route-planner/components/TripForm';
 import { WeatherRiskProfile } from '../features/route-planner/components/WeatherRiskProfile';
 import { useApiStatus } from '../features/route-planner/hooks/useHealth';
+import { useHeatmap, type HeatmapSource } from '../features/route-planner/hooks/useHeatmap';
 import { useRoutePlan } from '../features/route-planner/hooks/useRoutePlan';
 import type { RoutePlanRequest, RoutePlanResponse } from '../features/route-planner/types/route';
 import { routeStatus } from '../features/route-planner/utils/routeInsights';
 
-type PlanResult = { plan: RoutePlanResponse; request: RoutePlanRequest };
+type PlanResult = HeatmapSource;
 
 export function App() {
   const apiStatus = useApiStatus();
@@ -23,7 +24,10 @@ export function App() {
   const [result, setResult] = useState<PlanResult | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [focus, setFocus] = useState<CheckpointFocus | null>(null);
+  const [forecastHour, setForecastHour] = useState(0);
   const [today] = useState(() => new Date());
+  const planCount = useRef(0);
+  const heatmap = useHeatmap(result);
 
   const plan = result?.plan ?? null;
   const selectedId = plan ? resolveSelection(plan, selectedRouteId) : null;
@@ -36,16 +40,24 @@ export function App() {
       : (selectedRoute?.ineligibility_reason ?? null);
   const loading = routePlan.isPending;
 
-  function submit(request: RoutePlanRequest) {
-    setResult(null); // never show an old trip's results next to a new request
-    setFocus(null);
-    routePlan.mutate(request, {
-      onSuccess: (data) => {
-        setSelectedRouteId(null);
-        setResult({ plan: data, request });
-      },
-    });
-  }
+  const { mutate } = routePlan;
+  // Stable callbacks, so the memoized panels skip re-rendering while the slider moves.
+  const submit = useCallback(
+    (request: RoutePlanRequest) => {
+      setResult(null); // never show an old trip's results next to a new request
+      setFocus(null);
+      setForecastHour(0);
+      mutate(request, {
+        onSuccess: (data) => {
+          planCount.current += 1;
+          setSelectedRouteId(null);
+          setResult({ plan: data, request, planId: planCount.current });
+        },
+      });
+    },
+    [mutate],
+  );
+  const focusCheckpoint = useCallback((id: string) => setFocus({ id, nonce: Date.now() }), []);
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -117,6 +129,9 @@ export function App() {
               selectedRouteId={selectedId}
               onSelectRoute={setSelectedRouteId}
               focus={focus}
+              heatmap={heatmap.data}
+              heatmapLoading={heatmap.isFetching}
+              forecastHour={forecastHour}
             />
           </Paper>
 
@@ -126,12 +141,22 @@ export function App() {
               status={selectedStatus}
               reason={selectedReason}
               loading={loading}
-              onFocusCheckpoint={(id) => setFocus({ id, nonce: Date.now() })}
+              onFocusCheckpoint={focusCheckpoint}
             />
           </Box>
 
           <Box sx={{ gridArea: 'timeline', minWidth: 0 }}>
-            <ForecastTimeline hasPlan={Boolean(plan)} />
+            <ForecastTimeline
+              hasPlan={Boolean(plan)}
+              heatmap={heatmap.data}
+              loading={heatmap.isFetching}
+              error={heatmap.error}
+              onRetry={() => void heatmap.refetch()}
+              hour={forecastHour}
+              onHourChange={setForecastHour}
+              selectedRouteId={selectedId}
+              routeName={selectedRoute?.name ?? null}
+            />
           </Box>
         </Box>
 

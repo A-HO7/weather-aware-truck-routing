@@ -1,6 +1,6 @@
 import { Box, Typography, useTheme } from '@mui/material';
 import type L from 'leaflet';
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import {
   CircleMarker,
   FeatureGroup,
@@ -36,7 +36,7 @@ type RouteOverlaysProps = {
 };
 
 /** Route lines, start/end markers, and the selected route's checkpoints. */
-export function RouteOverlays({
+export const RouteOverlays = memo(function RouteOverlays({
   plan,
   origin,
   destination,
@@ -95,7 +95,7 @@ export function RouteOverlays({
       )}
     </>
   );
-}
+});
 
 type RouteLineProps = {
   route: RouteOption;

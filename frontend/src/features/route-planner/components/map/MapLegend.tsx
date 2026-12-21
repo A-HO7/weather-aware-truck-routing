@@ -62,7 +62,7 @@ function LegendContent() {
               height: 12,
               borderRadius: '50%',
               bgcolor: RISK_COLORS[0],
-              opacity: 0.35,
+              opacity: 0.5,
             }}
           />
           <Typography variant="caption">Corridor heatmap sample</Typography>

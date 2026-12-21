@@ -10,10 +10,12 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MapContainer, Pane, TileLayer, useMap } from 'react-leaflet';
 
-import type { Place, RoutePlanResponse } from '../../types/route';
+import type { HeatmapResponse, Place, RoutePlanResponse } from '../../types/route';
+import { RISK_COLORS } from '../../utils/risk';
+import { HeatmapLayer } from './HeatmapLayer';
 import { routesBounds } from './mapGeometry';
 import { MapLegend } from './MapLegend';
 import {
@@ -33,6 +35,9 @@ type RouteMapProps = {
   selectedRouteId: string | null;
   onSelectRoute: (routeId: string) => void;
   focus: CheckpointFocus | null;
+  heatmap: HeatmapResponse | undefined;
+  heatmapLoading: boolean;
+  forecastHour: number;
 };
 
 /**
@@ -47,12 +52,24 @@ export function RouteMap({
   selectedRouteId,
   onSelectRoute,
   focus,
+  heatmap,
+  heatmapLoading,
+  forecastHour,
 }: RouteMapProps) {
   const theme = useTheme();
   const compact = useMediaQuery(theme.breakpoints.down('md'));
   const [showRoutes, setShowRoutes] = useState(true);
   const [showCheckpoints, setShowCheckpoints] = useState(true);
+  const [showHeatmap, setShowHeatmap] = useState(true);
   const [fitRequest, setFitRequest] = useState(0);
+  const routeNames = useMemo(
+    () => Object.fromEntries((plan?.routes ?? []).map((route) => [route.id, route.name])),
+    [plan],
+  );
+  let heatmapHint = 'Show or hide the corridor weather at the slider’s hour';
+  if (!plan) heatmapHint = 'Available after routes are analyzed';
+  else if (heatmapLoading) heatmapHint = 'Loading corridor weather…';
+  else if (!heatmap) heatmapHint = 'Corridor weather is unavailable';
 
   return (
     <Box
@@ -64,6 +81,21 @@ export function RouteMap({
         overflow: 'hidden',
         // Keep wrapped attribution lines clear of the rounded corner.
         '& .leaflet-control-attribution': { pl: 1.5, borderTopLeftRadius: 6 },
+        '& .heatmap-sample': {
+          display: 'grid',
+          gap: 0.5,
+          minWidth: 200,
+          fontSize: 13,
+          lineHeight: 1.45,
+          '& small': { color: 'text.secondary' },
+        },
+        '& .heatmap-sample-risk': { display: 'flex', alignItems: 'center', gap: 0.75 },
+        '& .heatmap-sample-risk span': {
+          width: 10,
+          height: 10,
+          borderRadius: '50%',
+          border: `1px solid ${RISK_COLORS[5]}`,
+        },
       }}
     >
       <MapContainer
@@ -81,6 +113,7 @@ export function RouteMap({
             name={pane.name}
             style={{
               zIndex: pane.zIndex,
+              opacity: 'opacity' in pane ? pane.opacity : undefined,
               pointerEvents: pane === PANES.labels ? 'none' : undefined,
             }}
           >
@@ -98,6 +131,15 @@ export function RouteMap({
             showRoutes={showRoutes}
             showCheckpoints={showCheckpoints}
             focus={focus}
+          />
+        )}
+        {plan && heatmap && (
+          <HeatmapLayer
+            heatmap={heatmap}
+            hour={forecastHour}
+            visible={showHeatmap}
+            selectedRouteId={selectedRouteId}
+            routeNames={routeNames}
           />
         )}
       </MapContainer>
@@ -126,13 +168,13 @@ export function RouteMap({
           selected={showCheckpoints}
           onChange={() => setShowCheckpoints((v) => !v)}
         />
-        <Tooltip title="The corridor heatmap and forecast slider are added in the next build step.">
+        <Tooltip title={heatmapHint}>
           <span>
             <LayerToggle
               label="Risk heatmap"
-              selected={false}
-              disabled
-              onChange={() => undefined}
+              selected={showHeatmap && Boolean(heatmap)}
+              disabled={!heatmap}
+              onChange={() => setShowHeatmap((v) => !v)}
             />
           </span>
         </Tooltip>
