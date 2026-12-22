@@ -12,15 +12,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import { memo, useCallback, useMemo, type Dispatch, type SetStateAction } from 'react';
 
 import type { ApiError } from '../api/client';
 import type { HeatmapResponse } from '../types/route';
@@ -35,7 +27,6 @@ const MARKS = [0, 6, 12, 18, 24, 30, 36, 42, 48].map((hour) => ({
   label: `${hour === 0 ? '' : '+'}${hour}h`,
 }));
 const JUMPS = [0, 6, 12, 24, 48];
-const PLAY_STEP_MS = 600;
 
 const HELP =
   'Route safety uses the weather at each checkpoint at the truck’s ETA. ' +
@@ -52,6 +43,10 @@ type ForecastTimelineProps = {
   onHourChange: Dispatch<SetStateAction<number>>;
   /** A risk-strip cell was clicked: show where that hour's worst weather is. */
   onPickRiskHour: (hour: number) => void;
+  /** Shared with the map's Play button (see useForecastPlayback). */
+  playing: boolean;
+  onTogglePlay: () => void;
+  onStopPlay: () => void;
   selectedRouteId: string | null;
   routeName: string | null;
 };
@@ -69,40 +64,25 @@ export function ForecastTimeline({
   hour,
   onHourChange,
   onPickRiskHour,
+  playing: isPlaying,
+  onTogglePlay,
+  onStopPlay,
   selectedRouteId,
   routeName,
 }: ForecastTimelineProps) {
   const ready = Boolean(heatmap);
-  const [playing, setPlaying] = useState(false);
-  const isPlaying = playing && ready;
 
   const summary = useMemo(
     () => (heatmap ? hourlySummary(heatmap.samples, selectedRouteId) : []),
     [heatmap, selectedRouteId],
   );
 
-  useEffect(() => {
-    if (!isPlaying) return;
-    const timer = window.setInterval(() => {
-      onHourChange((current) => Math.min(current + 1, FORECAST_HOURS));
-    }, PLAY_STEP_MS);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, onHourChange]);
-
-  // Stop at the end of the forecast.
-  if (isPlaying && hour >= FORECAST_HOURS) setPlaying(false);
-
-  function togglePlay() {
-    if (!isPlaying && hour >= FORECAST_HOURS) onHourChange(0);
-    setPlaying(!isPlaying);
-  }
-
   const jumpTo = useCallback(
     (target: number) => {
-      setPlaying(false);
+      onStopPlay();
       onHourChange(target);
     },
-    [onHourChange],
+    [onHourChange, onStopPlay],
   );
   const pickFromStrip = useCallback(
     (target: number) => {
@@ -122,7 +102,7 @@ export function ForecastTimeline({
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {shownTime && (
             <Typography
-              variant="mono"
+              variant="numeric"
               sx={{
                 display: { xs: 'none', sm: 'block' },
                 fontSize: 13,
@@ -141,7 +121,7 @@ export function ForecastTimeline({
     >
       {shownTime && (
         <Typography
-          variant="mono"
+          variant="numeric"
           sx={{ display: { xs: 'block', sm: 'none' }, fontSize: 13, color: 'text.secondary' }}
         >
           {shownTime} · +{hour}h
@@ -156,7 +136,7 @@ export function ForecastTimeline({
           value={hour}
           marks={MARKS}
           onChange={(_event, value) => {
-            setPlaying(false);
+            onStopPlay();
             onHourChange(value as number);
           }}
           valueLabelDisplay="auto"
@@ -187,7 +167,7 @@ export function ForecastTimeline({
           <Button
             size="small"
             variant="outlined"
-            onClick={togglePlay}
+            onClick={onTogglePlay}
             disabled={!ready}
             startIcon={isPlaying ? <Pause fontSize="small" /> : <PlayArrow fontSize="small" />}
             sx={{ minWidth: 88 }}

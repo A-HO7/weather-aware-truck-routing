@@ -10,7 +10,9 @@ import type { CheckpointFocus } from '../features/route-planner/components/map/R
 import { RiskAlongRoute } from '../features/route-planner/components/RiskAlongRoute';
 import { RouteAlternatives } from '../features/route-planner/components/RouteAlternatives';
 import { TripForm } from '../features/route-planner/components/TripForm';
+import { TripSummary } from '../features/route-planner/components/TripSummary';
 import { WeatherRiskProfile } from '../features/route-planner/components/WeatherRiskProfile';
+import { useForecastPlayback } from '../features/route-planner/hooks/useForecastPlayback';
 import { useApiStatus } from '../features/route-planner/hooks/useHealth';
 import { useHeatmap, type HeatmapSource } from '../features/route-planner/hooks/useHeatmap';
 import { useTakingLong } from '../features/route-planner/hooks/useTakingLong';
@@ -31,6 +33,7 @@ export function App() {
   const [today] = useState(() => new Date());
   const planCount = useRef(0);
   const heatmap = useHeatmap(result);
+  const playback = useForecastPlayback(forecastHour, setForecastHour, Boolean(heatmap.data));
 
   const plan = result?.plan ?? null;
   const selectedId = plan ? resolveSelection(plan, selectedRouteId) : null;
@@ -45,12 +48,14 @@ export function App() {
   const takingLong = useTakingLong(loading);
 
   const { mutate } = routePlan;
+  const { stop: stopPlayback } = playback;
   // Stable callbacks, so the memoized panels skip re-rendering while the slider moves.
   const submit = useCallback(
     (request: RoutePlanRequest) => {
       setResult(null); // never show an old trip's results next to a new request
       setFocus(null);
       setRiskFocus(null);
+      stopPlayback();
       setForecastHour(0);
       mutate(request, {
         onSuccess: (data) => {
@@ -60,7 +65,7 @@ export function App() {
         },
       });
     },
-    [mutate],
+    [mutate, stopPlayback],
   );
   const { refetch: refetchHeatmap } = heatmap;
   const retryHeatmap = useCallback(() => void refetchHeatmap(), [refetchHeatmap]);
@@ -100,6 +105,8 @@ export function App() {
             />
           )}
         </Box>
+
+        {plan && <TripSummary plan={plan} />}
 
         <Box
           sx={{
@@ -145,7 +152,7 @@ export function App() {
             <Paper
               sx={{
                 p: 0,
-                height: { xs: '60vh', md: 540, lg: 'max(560px, calc(100vh - 380px))' },
+                height: { xs: '60vh', md: 540, lg: 'max(520px, calc(100vh - 420px))' },
                 minHeight: 360,
                 overflow: 'hidden',
               }}
@@ -163,6 +170,8 @@ export function App() {
                 onRetryHeatmap={retryHeatmap}
                 forecastHour={forecastHour}
                 riskFocus={riskFocus}
+                playing={playback.playing}
+                onTogglePlay={playback.toggle}
               />
             </Paper>
 
@@ -175,6 +184,9 @@ export function App() {
               hour={forecastHour}
               onHourChange={setForecastHour}
               onPickRiskHour={focusRiskHour}
+              playing={playback.playing}
+              onTogglePlay={playback.toggle}
+              onStopPlay={stopPlayback}
               selectedRouteId={selectedId}
               routeName={selectedRoute?.name ?? null}
             />

@@ -1,4 +1,6 @@
 import CenterFocusStrongOutlined from '@mui/icons-material/CenterFocusStrongOutlined';
+import Pause from '@mui/icons-material/Pause';
+import PlayArrow from '@mui/icons-material/PlayArrow';
 import {
   Box,
   Button,
@@ -18,6 +20,7 @@ import type { HeatmapResponse, Place, RoutePlanResponse } from '../../types/rout
 import { forecastTime } from '../../utils/heatmap';
 import { RISK_COLORS } from '../../utils/risk';
 import { formatDateTime } from '../../utils/time';
+import { floatingPanelSx } from './floatingPanel';
 import { HeatmapLayer, type RiskFocus } from './HeatmapLayer';
 import { routesBounds } from './mapGeometry';
 import { MapLegend } from './MapLegend';
@@ -44,6 +47,8 @@ type RouteMapProps = {
   onRetryHeatmap: () => void;
   forecastHour: number;
   riskFocus: RiskFocus | null;
+  playing: boolean;
+  onTogglePlay: () => void;
 };
 
 /**
@@ -64,6 +69,8 @@ export function RouteMap({
   onRetryHeatmap,
   forecastHour,
   riskFocus,
+  playing,
+  onTogglePlay,
 }: RouteMapProps) {
   const theme = useTheme();
   const compact = useMediaQuery(theme.breakpoints.down('md'));
@@ -99,6 +106,15 @@ export function RouteMap({
           '& small': { color: 'text.secondary' },
         },
         '& .heatmap-sample-risk': { display: 'flex', alignItems: 'center', gap: 0.75 },
+        '& .map-route-badge span': {
+          display: 'grid',
+          placeItems: 'center',
+          width: 26,
+          height: 26,
+          borderRadius: '50%',
+          font: '700 13px/1 Inter, system-ui, sans-serif',
+          cursor: 'pointer',
+        },
         '& .heatmap-sample-risk span': {
           width: 10,
           height: 10,
@@ -157,10 +173,9 @@ export function RouteMap({
       {/* Toolbar: layer toggles and fit (reference position: top left). */}
       <Paper
         sx={{
-          position: 'absolute',
+          ...floatingPanelSx,
           top: 12,
           left: 12,
-          zIndex: 1000,
           p: 0.5,
           display: 'flex',
           flexWrap: 'wrap',
@@ -221,28 +236,44 @@ export function RouteMap({
           zIndex: 1000,
         }}
       >
-        <MapLegend compact={compact} />
+        <MapLegend />
       </Box>
 
       {plan && heatmap && showHeatmap && !heatmapLoading && (
         <Paper
           sx={{
-            position: 'absolute',
+            ...floatingPanelSx,
             left: 12,
             bottom: 36,
-            zIndex: 1000,
-            px: 1.5,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            pl: 0.5,
+            pr: 1.5,
             py: 0.5,
             maxWidth: 'calc(100% - 24px)',
           }}
         >
-          <Typography variant="caption" component="p">
-            <strong>Corridor weather at +{forecastHour}h</strong> ·{' '}
-            {formatDateTime(forecastTime(heatmap, forecastHour))}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" component="p">
-            Use the forecast slider below to see other hours.
-          </Typography>
+          <Tooltip title={playing ? 'Pause the forecast' : 'Play the next 48 hours'}>
+            <IconButton
+              size="small"
+              color="primary"
+              onClick={onTogglePlay}
+              aria-label={playing ? 'Pause forecast' : 'Play forecast'}
+              sx={{ bgcolor: 'brand.selectedWash', '&:hover': { bgcolor: 'brand.selectedWash' } }}
+            >
+              {playing ? <Pause fontSize="small" /> : <PlayArrow fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+          <Box>
+            <Typography variant="caption" component="p">
+              <strong>Corridor weather at +{forecastHour}h</strong> ·{' '}
+              {formatDateTime(forecastTime(heatmap, forecastHour))}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" component="p">
+              Press play, or drag the slider below.
+            </Typography>
+          </Box>
         </Paper>
       )}
 
@@ -250,10 +281,9 @@ export function RouteMap({
         <Paper
           role="status"
           sx={{
-            position: 'absolute',
+            ...floatingPanelSx,
             left: 12,
             bottom: 36,
-            zIndex: 1000,
             display: 'flex',
             alignItems: 'center',
             gap: 1,
@@ -291,7 +321,7 @@ export function RouteMap({
             pointerEvents: 'none',
           }}
         >
-          <Paper sx={{ px: 2.5, py: 1.5, bgcolor: 'rgba(255,255,255,0.92)' }}>
+          <Paper sx={{ ...floatingPanelSx, position: 'static', px: 2.5, py: 1.5 }}>
             <Typography variant="body2" color="text.secondary">
               Enter a trip to compare routes
             </Typography>

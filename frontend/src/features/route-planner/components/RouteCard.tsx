@@ -9,7 +9,7 @@ import { formatAverageRisk, formatMiles, formatRiskMiles } from '../utils/format
 import { averageRiskLabel, type RiskCode } from '../utils/risk';
 import { riskDistribution, routeTitle, type RouteStatus } from '../utils/routeInsights';
 import { formatDateTime, formatDuration } from '../utils/time';
-import { Mono } from './common/Mono';
+import { Num } from './common/Num';
 import { RiskBar } from './common/RiskBar';
 import { RiskDot } from './common/RiskDot';
 import { StatusBadge } from './common/StatusBadge';
@@ -43,8 +43,8 @@ export function RouteCard({ route, status, reason, selected, onSelect }: RouteCa
         display: 'block',
         width: '100%',
         textAlign: 'left',
-        borderRadius: 2,
-        p: 1.5,
+        borderRadius: '10px',
+        p: 1.75,
         border: `1px solid ${recommended ? theme.palette.primary.main : theme.palette.divider}`,
         boxShadow: selected ? `inset 4px 0 0 ${theme.palette.brand.navy}` : 'none',
         bgcolor: selected ? 'brand.selectedWash' : 'background.paper',
@@ -133,7 +133,7 @@ function Stat({ icon, text, label }: { icon: ReactNode; text: string; label?: st
   return (
     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }} title={label}>
       {icon}
-      <Mono>{text}</Mono>
+      <Num>{text}</Num>
     </Box>
   );
 }
@@ -150,7 +150,7 @@ function RiskMiles({ code, label, miles }: { code: RiskCode; label: string; mile
     >
       <RiskDot code={code} />
       <Typography variant="body2">
-        {label}: <Mono component="span">{formatRiskMiles(miles)}</Mono>
+        {label}: <Num component="span">{formatRiskMiles(miles)}</Num>
       </Typography>
     </Box>
   );

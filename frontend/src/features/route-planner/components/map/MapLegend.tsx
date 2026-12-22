@@ -1,24 +1,42 @@
-import { Box, Button, Collapse, Paper, Typography } from '@mui/material';
-import { useState } from 'react';
+import ExpandLess from '@mui/icons-material/ExpandLess';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import { Box, ButtonBase, Collapse, Paper, Typography } from '@mui/material';
+import { useId, useState } from 'react';
 
 import { RISK_CODES, RISK_COLORS, RISK_LABELS } from '../../utils/risk';
 import { RiskDot } from '../common/RiskDot';
+import { floatingPanelSx } from './floatingPanel';
 
-/** Risk Levels legend; on small screens it collapses behind one button. */
-export function MapLegend({ compact }: { compact: boolean }) {
+/**
+ * Risk Levels legend, folded into one small button so it does not cover the map.
+ * The button shows the five risk colours, so the scale is readable even when closed.
+ */
+export function MapLegend() {
   const [open, setOpen] = useState(false);
-  const content = <LegendContent />;
+  const contentId = useId();
 
-  if (!compact) {
-    return <Paper sx={{ p: 1.25, minWidth: 150 }}>{content}</Paper>;
-  }
   return (
-    <Paper sx={{ p: 0.5 }}>
-      <Button size="small" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        Legend
-      </Button>
+    <Paper sx={{ ...floatingPanelSx, position: 'static', overflow: 'hidden' }}>
+      <ButtonBase
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={contentId}
+        sx={{ px: 1.25, py: 0.75, gap: 1, width: '100%', justifyContent: 'space-between' }}
+      >
+        <Typography variant="caption" sx={{ fontWeight: 600 }}>
+          Risk levels
+        </Typography>
+        <Box aria-hidden sx={{ display: 'flex', gap: 0.375 }}>
+          {RISK_CODES.map((code) => (
+            <RiskDot key={code} code={code} size={8} />
+          ))}
+        </Box>
+        {open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
+      </ButtonBase>
       <Collapse in={open}>
-        <Box sx={{ p: 0.75 }}>{content}</Box>
+        <Box id={contentId} sx={{ px: 1.25, pb: 1.25 }}>
+          <LegendContent />
+        </Box>
       </Collapse>
     </Paper>
   );
@@ -27,9 +45,6 @@ export function MapLegend({ compact }: { compact: boolean }) {
 function LegendContent() {
   return (
     <Box>
-      <Typography variant="h3" component="h3" sx={{ mb: 0.75 }}>
-        Risk levels
-      </Typography>
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.5 }}>
         {RISK_CODES.map((code) => (
           <Box component="li" key={code} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -66,6 +81,25 @@ function LegendContent() {
             }}
           />
           <Typography variant="caption">Corridor heatmap sample</Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box
+            aria-hidden
+            sx={{
+              width: 14,
+              height: 14,
+              borderRadius: '50%',
+              display: 'grid',
+              placeItems: 'center',
+              fontSize: 9,
+              fontWeight: 700,
+              bgcolor: 'brand.navy',
+              color: 'common.white',
+            }}
+          >
+            A
+          </Box>
+          <Typography variant="caption">Route letter (click to select)</Typography>
         </Box>
       </Box>
     </Box>

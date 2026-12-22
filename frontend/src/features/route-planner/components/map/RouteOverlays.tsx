@@ -17,11 +17,11 @@ import { formatAverageRisk, formatMiles, formatRiskMiles } from '../../utils/for
 import { averageRiskLabel, RISK_COLORS, riskCode, riskColor, riskLabel } from '../../utils/risk';
 import { driversText, routeStatus, routeTitle, STATUS_LABELS } from '../../utils/routeInsights';
 import { formatDateTime, formatDuration } from '../../utils/time';
-import { Mono } from '../common/Mono';
+import { Num } from '../common/Num';
 import { RiskDot } from '../common/RiskDot';
-import { toLatLng, toLatLngs } from './mapGeometry';
+import { badgePositions, toLatLng, toLatLngs } from './mapGeometry';
 import { PANES } from './mapPanes';
-import { destinationIcon, startIcon } from './markerIcons';
+import { destinationIcon, routeBadgeIcon, routeLetter, startIcon } from './markerIcons';
 
 export type CheckpointFocus = { id: string; nonce: number };
 
@@ -71,6 +71,10 @@ export const RouteOverlays = memo(function RouteOverlays({
             onSelect={() => onSelectRoute(route.id)}
           />
         ))}
+
+      {showRoutes && (
+        <RouteBadges plan={plan} selectedRouteId={selectedRouteId} onSelectRoute={onSelectRoute} />
+      )}
 
       {showCheckpoints && selected && <CheckpointMarkers route={selected} focus={focus} />}
 
@@ -155,6 +159,45 @@ function RouteLine({ route, selected, recommended, status, onSelect }: RouteLine
   );
 }
 
+/** A lettered badge on each route line, matching the route cards, so lines are easy to tell apart. */
+function RouteBadges({
+  plan,
+  selectedRouteId,
+  onSelectRoute,
+}: Pick<RouteOverlaysProps, 'plan' | 'selectedRouteId' | 'onSelectRoute'>) {
+  const theme = useTheme();
+  const positions = useMemo(() => badgePositions(plan.routes), [plan]);
+  const icons = useMemo(() => {
+    const { brand, primary, common } = theme.palette;
+    return plan.routes.map((route, index) => {
+      const letter = routeLetter(route.name, index);
+      const selected = route.id === selectedRouteId;
+      const recommended = route.id === plan.recommended_route_id;
+      return routeBadgeIcon(letter, {
+        fill: selected ? brand.navy : common.white,
+        text: selected ? common.white : recommended ? primary.dark : brand.ink,
+        ring: selected ? common.white : recommended ? primary.main : brand.routeCasing,
+      });
+    });
+  }, [plan, selectedRouteId, theme]);
+
+  return plan.routes.map((route, index) => (
+    <Marker
+      key={route.id}
+      position={positions[route.id]}
+      icon={icons[index]}
+      pane={PANES.endpoints.name}
+      keyboard
+      title={`Select ${route.name}`}
+      eventHandlers={{ click: () => onSelectRoute(route.id) }}
+    >
+      <Tooltip direction="top">
+        {routeTitle(route)} · {STATUS_LABELS[routeStatus(route, plan.recommended_route_id)]}
+      </Tooltip>
+    </Marker>
+  ));
+}
+
 function RouteSummaryContent({ route, status }: { route: RouteOption; status: string }) {
   const s = route.summary;
   return (
@@ -167,21 +210,21 @@ function RouteSummaryContent({ route, status }: { route: RouteOption; status: st
       </Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.5, mt: 0.5 }}>
         <Typography variant="caption">Distance</Typography>
-        <Mono>{formatMiles(route.distance_miles)}</Mono>
+        <Num>{formatMiles(route.distance_miles)}</Num>
         <Typography variant="caption">Duration</Typography>
-        <Mono>{formatDuration(route.duration_seconds)}</Mono>
+        <Num>{formatDuration(route.duration_seconds)}</Num>
         <Typography variant="caption">ETA</Typography>
-        <Mono>{formatDateTime(route.arrival_time)}</Mono>
+        <Num>{formatDateTime(route.arrival_time)}</Num>
         <Typography variant="caption">Severe / High</Typography>
-        <Mono>
+        <Num>
           {formatRiskMiles(s.severe_miles)} / {formatRiskMiles(s.high_miles)}
-        </Mono>
+        </Num>
         <Typography variant="caption">No Travel</Typography>
-        <Mono>{formatRiskMiles(s.no_travel_miles)}</Mono>
+        <Num>{formatRiskMiles(s.no_travel_miles)}</Num>
         <Typography variant="caption">Average risk</Typography>
-        <Mono>
+        <Num>
           {formatAverageRisk(s.average_risk)} ({averageRiskLabel(s.average_risk)})
-        </Mono>
+        </Num>
       </Box>
     </Box>
   );
@@ -287,13 +330,13 @@ function CheckpointPopup({ checkpoint: cp, via }: { checkpoint: Checkpoint; via:
         }}
       >
         <Typography variant="caption">ETA</Typography>
-        <Mono>{formatDateTime(cp.eta)}</Mono>
+        <Num>{formatDateTime(cp.eta)}</Num>
         <Typography variant="caption">Wind</Typography>
-        <Mono>{cp.wind_mph.toFixed(0)} mph</Mono>
+        <Num>{cp.wind_mph.toFixed(0)} mph</Num>
         <Typography variant="caption">Rain</Typography>
-        <Mono>{cp.rain_in_per_hour.toFixed(2)} in/hr</Mono>
+        <Num>{cp.rain_in_per_hour.toFixed(2)} in/hr</Num>
         <Typography variant="caption">Snowfall</Typography>
-        <Mono>{cp.snow_in_per_hour.toFixed(2)} in/hr</Mono>
+        <Num>{cp.snow_in_per_hour.toFixed(2)} in/hr</Num>
         <Typography variant="caption">Risk</Typography>
         <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
           <RiskDot code={riskCode(cp.risk)} size={8} />

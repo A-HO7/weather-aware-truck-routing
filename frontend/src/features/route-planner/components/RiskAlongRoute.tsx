@@ -4,7 +4,7 @@ import { memo } from 'react';
 import type { RouteOption } from '../types/route';
 import { formatMiles } from '../utils/format';
 import { RISK_LABELS, ROUTE_RISK_LEVELS, riskCode, riskLabel } from '../utils/risk';
-import { Mono } from './common/Mono';
+import { Num } from './common/Num';
 import { Panel } from './common/Panel';
 import { RiskBar } from './common/RiskBar';
 import { RiskDot } from './common/RiskDot';
@@ -45,9 +45,9 @@ export const RiskAlongRoute = memo(function RiskAlongRoute({
               color: 'text.secondary',
             }}
           >
-            <Mono>0 mi</Mono>
-            <Mono>{formatMiles(route.distance_miles / 2)}</Mono>
-            <Mono>{formatMiles(route.distance_miles)}</Mono>
+            <Num>0 mi</Num>
+            <Num>{formatMiles(route.distance_miles / 2)}</Num>
+            <Num>{formatMiles(route.distance_miles)}</Num>
           </Box>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 1.25 }}>
             {ROUTE_RISK_LEVELS.filter((level) =>

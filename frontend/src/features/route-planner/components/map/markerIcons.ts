@@ -32,3 +32,24 @@ export function destinationIcon(color: string): L.DivIcon {
     </svg>`,
   });
 }
+
+export type BadgeLook = { fill: string; text: string; ring: string };
+
+/**
+ * Round route-letter badge ("A", "B", "C") drawn on each route line. Only a single
+ * capital letter is ever put into the HTML (see routeLetter), never server text.
+ */
+export function routeBadgeIcon(letter: string, look: BadgeLook): L.DivIcon {
+  return L.divIcon({
+    className: 'map-route-badge',
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+    tooltipAnchor: [0, -14],
+    html: `<span style="background:${look.fill};color:${look.text};box-shadow:0 0 0 2px ${look.ring},0 2px 6px rgba(20,47,56,.3)">${letter}</span>`,
+  });
+}
+
+/** "Route B" → "B"; anything unexpected falls back to the route's position. */
+export function routeLetter(name: string, index: number): string {
+  return /^Route ([A-Z])$/.exec(name)?.[1] ?? String.fromCharCode(65 + (index % 26));
+}

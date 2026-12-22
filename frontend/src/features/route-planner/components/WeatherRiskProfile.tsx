@@ -21,7 +21,7 @@ import {
   type RouteStatus,
 } from '../utils/routeInsights';
 import { formatTime } from '../utils/time';
-import { Mono } from './common/Mono';
+import { Num } from './common/Num';
 import { Panel } from './common/Panel';
 import { RiskDot } from './common/RiskDot';
 import { StatusBadge } from './common/StatusBadge';
@@ -92,9 +92,9 @@ export const WeatherRiskProfile = memo(function WeatherRiskProfile({
                 <Box key={row.level}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
                     <Typography variant="caption">{riskLabel(row.level)}</Typography>
-                    <Mono sx={{ fontSize: 12 }}>
+                    <Num sx={{ fontSize: 12 }}>
                       {formatRiskMiles(row.miles)} · {formatPercent(row.fraction)}
-                    </Mono>
+                    </Num>
                   </Box>
                   <LinearProgress
                     variant="determinate"
@@ -160,7 +160,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <>
       <Typography variant="body2">{label}</Typography>
-      <Mono sx={{ textAlign: 'right' }}>{value}</Mono>
+      <Num sx={{ textAlign: 'right' }}>{value}</Num>
     </>
   );
 }
@@ -213,10 +213,10 @@ function CheckpointRow({
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
           {riskLabel(cp.risk)} · Checkpoint #{cp.index}
         </Typography>
-        <Mono sx={{ fontSize: 12, color: 'text.secondary' }}>
+        <Num sx={{ fontSize: 12, color: 'text.secondary' }}>
           mile {Math.round(cp.distance_miles)} · ETA {formatTime(cp.eta)}
           {drivers ? ` · ${drivers}` : ''}
-        </Mono>
+        </Num>
       </Box>
     </ButtonBase>
   );

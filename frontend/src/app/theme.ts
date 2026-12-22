@@ -10,7 +10,7 @@ const brand = {
   teal: '#398A72',
   background: '#F2F4F3',
   surface: '#FFFFFF',
-  border: '#DFE5E3',
+  border: '#E3E8E6',
   /** Neutral line under every route's risk colours on the map. */
   routeCasing: '#4F5F66',
   /** Soft wash behind the selected route card. */
@@ -27,20 +27,18 @@ declare module '@mui/material/styles' {
     risk?: typeof RISK_COLORS;
   }
   interface TypographyVariants {
-    mono: CSSProperties;
+    numeric: CSSProperties;
   }
   interface TypographyVariantsOptions {
-    mono?: CSSProperties;
+    numeric?: CSSProperties;
   }
 }
 
 declare module '@mui/material/Typography' {
   interface TypographyPropsVariantOverrides {
-    mono: true;
+    numeric: true;
   }
 }
-
-export const MONO_FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
 export const theme = createTheme({
   palette: {
@@ -59,18 +57,23 @@ export const theme = createTheme({
   typography: {
     fontFamily: '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif',
     h1: { fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.01em' },
-    h2: { fontSize: '1.0625rem', fontWeight: 600 },
+    h2: { fontSize: '1.0625rem', fontWeight: 600, letterSpacing: '-0.005em' },
     h3: { fontSize: '0.9375rem', fontWeight: 600 },
     body2: { fontSize: '0.8125rem' },
     caption: { fontSize: '0.75rem' },
     button: { textTransform: 'none', fontWeight: 600 },
-    mono: { fontFamily: MONO_FONT, fontSize: '0.8125rem' },
+    // Same font as the text, with equal-width digits so numbers line up in columns.
+    numeric: { fontSize: '0.8125rem', fontWeight: 500, fontVariantNumeric: 'tabular-nums' },
   },
   components: {
     MuiPaper: {
       defaultProps: { elevation: 0 },
       styleOverrides: {
-        root: { border: `1px solid ${brand.border}` },
+        // Hairline border plus a very soft shadow: panels lift off the page without heavy boxes.
+        root: {
+          border: `1px solid ${brand.border}`,
+          boxShadow: '0 1px 2px rgba(20, 47, 56, 0.04), 0 4px 12px rgba(20, 47, 56, 0.04)',
+        },
       },
     },
     MuiButton: {
@@ -81,7 +84,7 @@ export const theme = createTheme({
       styleOverrides: { root: { fontWeight: 600 } },
     },
     MuiTypography: {
-      defaultProps: { variantMapping: { mono: 'span' } },
+      defaultProps: { variantMapping: { numeric: 'span' } },
     },
   },
 });
