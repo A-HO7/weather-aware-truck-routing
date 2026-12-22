@@ -17,22 +17,64 @@ export const PANES = {
 export const US_CENTER: [number, number] = [39.5, -98.35];
 export const US_ZOOM = 4;
 
-/**
- * Esri World Light Gray Canvas: a neutral, keyless basemap made to sit behind
- * colored data, so the risk colors stay easy to read. The place labels are a
- * separate layer drawn above the heatmap and below the routes.
- */
-const ESRI_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
-export const BASE_TILE_URL = `${ESRI_TILES}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
-export const LABEL_TILE_URL = `${ESRI_TILES}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`;
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 
 const link = (href: string, text: string) =>
   `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 
-/** Static attribution (no user data): basemap, its map data, and the weather source. */
-export const TILE_ATTRIBUTION = [
-  `Tiles &copy; ${link('https://www.esri.com/', 'Esri')}, HERE, Garmin, ` +
-    `&copy; ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}`,
+/** Static text (no user data). Weather is credited on every basemap. */
+const WEATHER_CREDIT =
   `Weather ${link('https://open-meteo.com/', 'Open-Meteo')} ` +
-    `(${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, modified)`,
-].join(' | ');
+  `(${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, modified)`;
+const ESRI_LINK = link('https://www.esri.com/', 'Esri');
+
+export type BasemapId = 'map' | 'satellite';
+
+type Basemap = {
+  label: string;
+  url: string;
+  /** Place names drawn above the heatmap and below the routes, if not part of the tiles. */
+  labelsUrl?: string;
+  attribution: string;
+};
+
+/**
+ * Esri basemaps, no key needed. "Map" is World Topographic: normal colours that stay
+ * soft (light roads, no red or orange highways at country zoom), so the risk colours
+ * still stand out. "Satellite" is World Imagery with Esri's place-name layer on top.
+ */
+export const BASEMAPS: Record<BasemapId, Basemap> = {
+  map: {
+    label: 'Map',
+    url: `${ESRI}/World_Topo_Map/MapServer/tile/{z}/{y}/{x}`,
+    attribution:
+      `Tiles &copy; ${ESRI_LINK}, HERE, Garmin, USGS, NOAA, ` +
+      `&copy; ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} | ${WEATHER_CREDIT}`,
+  },
+  satellite: {
+    label: 'Satellite',
+    url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+    labelsUrl: `${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`,
+    attribution: `Imagery &copy; ${ESRI_LINK}, Maxar, Earthstar Geographics | ${WEATHER_CREDIT}`,
+  },
+};
+
+const BASEMAP_KEY = 'basemap';
+
+/** The basemap picked last time on this device, if it is one we know. */
+export function savedBasemap(): BasemapId {
+  try {
+    const saved = window.localStorage.getItem(BASEMAP_KEY);
+    return saved === 'satellite' ? 'satellite' : 'map';
+  } catch {
+    return 'map'; // storage blocked (private mode, settings)
+  }
+}
+
+export function saveBasemap(id: BasemapId): void {
+  try {
+    window.localStorage.setItem(BASEMAP_KEY, id);
+  } catch {
+    // Not saved; the switch still works for this visit.
+  }
+}

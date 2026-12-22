@@ -34,6 +34,8 @@ type RouteOverlaysProps = {
   showRoutes: boolean;
   showCheckpoints: boolean;
   focus: CheckpointFocus | null;
+  /** Satellite photos: outline routes in white so they stand out from fields and forests. */
+  onImagery: boolean;
 };
 
 /** Route lines, start/end markers, and the selected route's checkpoints. */
@@ -46,6 +48,7 @@ export const RouteOverlays = memo(function RouteOverlays({
   showRoutes,
   showCheckpoints,
   focus,
+  onImagery,
 }: RouteOverlaysProps) {
   const theme = useTheme();
   const icons = useMemo(
@@ -68,6 +71,7 @@ export const RouteOverlays = memo(function RouteOverlays({
             selected={route.id === selectedRouteId}
             recommended={route.id === plan.recommended_route_id}
             status={STATUS_LABELS[routeStatus(route, plan.recommended_route_id)]}
+            onImagery={onImagery}
             onSelect={() => onSelectRoute(route.id)}
           />
         ))}
@@ -107,10 +111,11 @@ type RouteLineProps = {
   selected: boolean;
   recommended: boolean;
   status: string;
+  onImagery: boolean;
   onSelect: () => void;
 };
 
-function RouteLine({ route, selected, recommended, status, onSelect }: RouteLineProps) {
+function RouteLine({ route, selected, recommended, status, onImagery, onSelect }: RouteLineProps) {
   const theme = useTheme();
   const casing = useMemo(() => toLatLngs(route.geometry.coordinates), [route]);
   const segments = useMemo(
@@ -123,7 +128,8 @@ function RouteLine({ route, selected, recommended, status, onSelect }: RouteLine
     [route],
   );
   const pane = selected ? PANES.selected.name : PANES.segments.name;
-  const casingColor = recommended ? theme.palette.primary.main : theme.palette.brand.routeCasing;
+  let casingColor = recommended ? theme.palette.primary.main : theme.palette.brand.routeCasing;
+  if (onImagery) casingColor = theme.palette.common.white;
 
   return (
     <FeatureGroup eventHandlers={{ click: onSelect }}>
@@ -133,7 +139,7 @@ function RouteLine({ route, selected, recommended, status, onSelect }: RouteLine
         pathOptions={{
           color: casingColor,
           weight: selected ? 11 : 8,
-          opacity: selected ? 0.95 : 0.45,
+          opacity: selected ? 0.95 : onImagery ? 0.7 : 0.45,
           lineCap: 'round',
           lineJoin: 'round',
         }}

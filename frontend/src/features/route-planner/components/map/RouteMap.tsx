@@ -8,6 +8,7 @@ import {
   IconButton,
   Paper,
   ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
   useMediaQuery,
@@ -25,12 +26,13 @@ import { HeatmapLayer, type RiskFocus } from './HeatmapLayer';
 import { routesBounds } from './mapGeometry';
 import { MapLegend } from './MapLegend';
 import {
-  BASE_TILE_URL,
-  LABEL_TILE_URL,
+  BASEMAPS,
   PANES,
-  TILE_ATTRIBUTION,
+  saveBasemap,
+  savedBasemap,
   US_CENTER,
   US_ZOOM,
+  type BasemapId,
 } from './mapPanes';
 import { RouteOverlays, type CheckpointFocus } from './RouteOverlays';
 
@@ -78,6 +80,8 @@ export function RouteMap({
   const [showCheckpoints, setShowCheckpoints] = useState(true);
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [fitRequest, setFitRequest] = useState(0);
+  const [basemapId, setBasemapId] = useState<BasemapId>(savedBasemap);
+  const basemap = BASEMAPS[basemapId];
   const routeNames = useMemo(
     () => Object.fromEntries((plan?.routes ?? []).map((route) => [route.id, route.name])),
     [plan],
@@ -131,7 +135,13 @@ export function RouteMap({
         zoomControl={false}
         style={{ height: '100%', width: '100%' }}
       >
-        <TileLayer url={BASE_TILE_URL} attribution={TILE_ATTRIBUTION} maxNativeZoom={16} />
+        {/* Keyed so the attribution changes with the basemap. */}
+        <TileLayer
+          key={basemapId}
+          url={basemap.url}
+          attribution={basemap.attribution}
+          maxNativeZoom={16}
+        />
         {Object.values(PANES).map((pane) => (
           <Pane
             key={pane.name}
@@ -142,7 +152,9 @@ export function RouteMap({
               pointerEvents: pane === PANES.labels ? 'none' : undefined,
             }}
           >
-            {pane === PANES.labels && <TileLayer url={LABEL_TILE_URL} maxNativeZoom={16} />}
+            {pane === PANES.labels && basemap.labelsUrl && (
+              <TileLayer key={basemapId} url={basemap.labelsUrl} maxNativeZoom={16} />
+            )}
           </Pane>
         ))}
         <MapController plan={plan} fitRequest={fitRequest} />
@@ -156,6 +168,7 @@ export function RouteMap({
             showRoutes={showRoutes}
             showCheckpoints={showCheckpoints}
             focus={focus}
+            onImagery={basemapId === 'satellite'}
           />
         )}
         {plan && heatmap && (
@@ -238,6 +251,38 @@ export function RouteMap({
       >
         <MapLegend />
       </Box>
+
+      {/* Basemap switch: bottom right above the attribution; on small screens below the
+          toolbar, so it never meets the hour label at the bottom. */}
+      <Paper
+        sx={{
+          ...floatingPanelSx,
+          p: 0.5,
+          ...(compact ? { top: 60, left: 12 } : { right: 12, bottom: 36 }),
+        }}
+      >
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={basemapId}
+          aria-label="Basemap"
+          onChange={(_event, value: BasemapId | null) => {
+            if (!value) return; // keep one selected
+            setBasemapId(value);
+            saveBasemap(value);
+          }}
+        >
+          {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
+            <ToggleButton
+              key={id}
+              value={id}
+              sx={{ px: 1.25, py: 0.25, border: 0, borderRadius: '6px !important', fontSize: 13 }}
+            >
+              {BASEMAPS[id].label}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </Paper>
 
       {plan && heatmap && showHeatmap && !heatmapLoading && (
         <Paper
