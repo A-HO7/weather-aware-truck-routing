@@ -10,10 +10,16 @@ This is separate from route risk on purpose:
 Both use the same forecast-matching (``weather_at``) and risk rules
 (``classify_weather``, including the load rules).
 
-Every sample costs one Open-Meteo call, so the number of weather grid cells is
-capped by ``sample_budget``. The service picks the closest station spacing that
-fits the budget, and drops the side rows when keeping them would spread the
-stations too far apart along the road.
+Each sample is one weather grid cell (0.1°, about 7 miles north-south and 5 miles
+east-west in the US), reported at the cell's centre: the forecast is fetched for
+that centre and applies to exactly that cell, which is what the map draws.
+
+Every cell costs one Open-Meteo call, so the number of cells is capped by
+``sample_budget``. Stations step along the road every 3 miles when the budget
+allows, which is less than the narrowest cell, so the road row has no gaps. Side
+rows (one cell to each side) are kept only while the road row stays gap-free;
+otherwise the budget goes to the road, and on long trips the stations spread out
+and the cells have gaps between them. A gap means "not sampled", never "Low".
 """
 
 from collections.abc import Sequence
@@ -36,10 +42,13 @@ from planner.integrations.weather import HEATMAP_GRID_DEGREES, snap_to_grid
 FORECAST_HOURS = 48
 UNKNOWN_CODE = 5  # display only: the forecast had no usable value for that hour
 
-MIN_SPACING_MILES = 10.0
-# Side rows are kept only while stations along the road stay at most this far apart.
-MAX_CORRIDOR_SPACING_MILES = 20.0
-CORRIDOR_OFFSET_MILES = 10.0  # about one global-model grid cell from the road
+# Smaller than the narrowest 0.1° cell (about 4.5 miles east-west at the Canadian
+# border), so stepping along the road reaches the cells it passes through.
+MIN_SPACING_MILES = 3.0
+# Side rows are kept only while the road row is still gap-free.
+MAX_CORRIDOR_SPACING_MILES = 4.0
+# About one cell from the road, so the side cells sit right next to the road cells.
+CORRIDOR_OFFSET_MILES = 6.0
 _SPACING_STEP = 1.1
 _MAX_LAYOUT_ATTEMPTS = 80
 
@@ -77,6 +86,7 @@ class Heatmap:
     forecast_start_time: datetime
     sample_spacing_miles: float
     lateral_offset_miles: float
+    cell_size_degrees: float  # each sample's coordinate is the centre of a cell this size
     samples: list[HeatmapSample]
 
 
@@ -107,9 +117,8 @@ class HeatmapService:
         layout = self._layout(lines)
 
         cells = list(layout.cells)
-        representatives = [layout.cells[cell][0].coordinate for cell in cells]
         forecasts = self.weather.get_hourly_forecasts(
-            representatives,
+            cells,
             _floor_hour(departure),
             _ceil_hour(departure + timedelta(hours=FORECAST_HOURS)),
             grid=self.grid,
@@ -123,7 +132,7 @@ class HeatmapService:
                 HeatmapSample(
                     id=f"s{number}",
                     route_ids=tuple(dict.fromkeys(m.route_id for m in members)),
-                    coordinate=first.coordinate,
+                    coordinate=cell,
                     distance_miles=first.distance_miles,
                     risk_codes=risk_codes(forecast, departure, request.load_weight_lb),
                 )
@@ -132,6 +141,7 @@ class HeatmapService:
             forecast_start_time=departure,
             sample_spacing_miles=layout.spacing_miles,
             lateral_offset_miles=layout.offset_miles,
+            cell_size_degrees=self.grid,
             samples=samples,
         )
 

@@ -305,6 +305,7 @@ def serialize_heatmap(heatmap: Heatmap) -> dict:
         "forecast_start_time": _time(heatmap.forecast_start_time),
         "sample_spacing_miles": heatmap.sample_spacing_miles,
         "lateral_offset_miles": heatmap.lateral_offset_miles,
+        "cell_size_degrees": heatmap.cell_size_degrees,
         "samples": [
             {
                 "id": sample.id,

@@ -10,6 +10,8 @@ from planner.integrations.weather import HEATMAP_GRID_DEGREES, WeatherBusyError,
 from planner.services.heatmap import (
     CORRIDOR_OFFSET_MILES,
     FORECAST_HOURS,
+    MAX_CORRIDOR_SPACING_MILES,
+    MIN_SPACING_MILES,
     UNKNOWN_CODE,
     HeatmapRequest,
     HeatmapRoute,
@@ -72,15 +74,26 @@ class TestRiskCodes:
 
 
 class TestSampling:
-    def test_short_trip_gets_a_three_row_corridor_at_10_miles(self):
+    def test_short_trip_gets_a_gap_free_three_row_corridor(self):
         heatmap, _ = build()
-        assert heatmap.sample_spacing_miles == 10
+        assert heatmap.sample_spacing_miles == MIN_SPACING_MILES
         assert heatmap.lateral_offset_miles == CORRIDOR_OFFSET_MILES
+        # SHORT runs east along latitude 40 from -90 to -88: one cell every 0.1°, no gaps.
+        road = sorted(lon for lon, lat in (s.coordinate for s in heatmap.samples) if lat == 40.0)
+        assert road == [round(-90 + n / 10, 4) for n in range(21)]
+        # The side rows are the very next cells north and south.
+        assert {lat for _, lat in (s.coordinate for s in heatmap.samples)} == {39.9, 40.0, 40.1}
 
-    def test_one_long_route_still_fits_three_rows(self):
+    def test_samples_are_reported_at_their_cell_centre(self):
         heatmap, _ = build(CHICAGO_NY)
-        assert heatmap.lateral_offset_miles == CORRIDOR_OFFSET_MILES
-        assert heatmap.sample_spacing_miles <= 20
+        assert heatmap.cell_size_degrees == HEATMAP_GRID_DEGREES
+        for sample in heatmap.samples:
+            assert sample.coordinate == snap_to_grid(sample.coordinate, HEATMAP_GRID_DEGREES)
+
+    def test_side_rows_are_dropped_before_the_road_row_gets_gaps(self):
+        heatmap, _ = build(CHICAGO_NY)  # ~720 miles: three gap-free rows do not fit
+        assert heatmap.lateral_offset_miles == 0
+        assert heatmap.sample_spacing_miles <= MAX_CORRIDOR_SPACING_MILES
 
     def test_long_trip_keeps_the_road_row_dense_instead(self):
         # Three separate Chicago-New York routes: three rows would need ~23-mile spacing.
@@ -90,7 +103,8 @@ class TestSampling:
         ]
         heatmap, _ = build(*routes)
         assert heatmap.lateral_offset_miles == 0
-        assert heatmap.sample_spacing_miles <= 20
+        assert heatmap.sample_spacing_miles > MAX_CORRIDOR_SPACING_MILES  # spread out: gaps
+        assert len(heatmap.samples) <= 150
 
     @pytest.mark.parametrize("budget", [10, 40, 150])
     def test_weather_calls_never_exceed_the_budget(self, budget):
@@ -154,6 +168,7 @@ class TestApi:
             "forecast_start_time",
             "sample_spacing_miles",
             "lateral_offset_miles",
+            "cell_size_degrees",
             "samples",
         }
         sample = data["samples"][0]
