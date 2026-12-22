@@ -17,7 +17,13 @@ import { memo, useCallback, useMemo, type Dispatch, type SetStateAction } from '
 import type { ApiError } from '../api/client';
 import type { HeatmapResponse } from '../types/route';
 import { formatMiles } from '../utils/format';
-import { FORECAST_HOURS, forecastTime, hourlySummary, type HourSummary } from '../utils/heatmap';
+import {
+  FORECAST_HOURS,
+  forecastTime,
+  GAP_FREE_SPACING_MILES,
+  hourlySummary,
+  type HourSummary,
+} from '../utils/heatmap';
 import { RISK_COLORS, RISK_LABELS, UNKNOWN_CODE } from '../utils/risk';
 import { formatDateTime } from '../utils/time';
 import { Panel } from './common/Panel';
@@ -255,12 +261,16 @@ function TimelineStatus({
     );
   }
   if (heatmap) {
-    const rows = heatmap.lateral_offset_miles > 0 ? `, ±${heatmap.lateral_offset_miles} mi` : '';
+    let detail = `one every ${formatMiles(heatmap.sample_spacing_miles)} along the road; gaps are not sampled`;
+    if (heatmap.sample_spacing_miles <= GAP_FREE_SPACING_MILES) {
+      detail =
+        heatmap.lateral_offset_miles > 0
+          ? 'every cell along the road and one on each side'
+          : 'every cell along the road';
+    }
     return (
       <Typography variant="caption" color="text.secondary">
-        {heatmap.samples.length} corridor samples · every{' '}
-        {formatMiles(heatmap.sample_spacing_miles)}
-        {rows}
+        {heatmap.samples.length} weather cells · {detail}
       </Typography>
     );
   }

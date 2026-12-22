@@ -4,7 +4,7 @@
  * heatmap → place labels → route casings → risk segments → selected route → checkpoints → endpoints.
  */
 export const PANES = {
-  heatmap: { name: 'heatmap', zIndex: 405, opacity: 0.5 },
+  heatmap: { name: 'heatmap', zIndex: 405, opacity: 0.7 },
   labels: { name: 'place-labels', zIndex: 407 },
   casings: { name: 'route-casings', zIndex: 410 },
   segments: { name: 'route-segments', zIndex: 420 },

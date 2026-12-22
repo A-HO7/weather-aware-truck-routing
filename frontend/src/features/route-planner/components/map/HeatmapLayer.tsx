@@ -3,17 +3,39 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useMap } from 'react-leaflet';
 
 import type { HeatmapResponse, HeatmapSample } from '../../types/route';
-import { forecastTime, sampleRadiusMeters } from '../../utils/heatmap';
+import { cellBounds, cellSizeMiles, forecastTime } from '../../utils/heatmap';
 import { RISK_COLORS, RISK_LABELS, UNKNOWN_CODE, type RiskCode } from '../../utils/risk';
 import { formatDateTime } from '../../utils/time';
 import { PANES } from './mapPanes';
 
-// Circles are painted solid and the whole heatmap pane is translucent (see
-// PANES.heatmap), so overlapping circles form an even band instead of darker rings.
+// Cells are painted solid and the whole heatmap pane is translucent (see
+// PANES.heatmap), so neighbouring cells join into an even band.
 // Low is kept faint and risk levels strong, so bad weather stands out like on a
 // weather map; other routes' corridors are fainter than the selected one.
 const LEVEL_OPACITY: Record<RiskCode, number> = { 0: 0.3, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0.6 };
 const OTHER_ROUTE_FACTOR = 0.6;
+
+/**
+ * Zoomed out, a 7-mile cell is a pixel or two and hides under the route line, so it
+ * is drawn at least this wide (a map symbol). Zoomed in past that, it is drawn at
+ * its true size. The popup always gives the true area.
+ */
+const MIN_CELL_PX = 18;
+
+/** The cell's true bounds, or a MIN_CELL_PX square around its centre if that is bigger. */
+function displayBounds(map: L.Map, sample: HeatmapSample, cellSize: number): L.LatLngBounds {
+  const truth = L.latLngBounds(cellBounds(sample, cellSize));
+  const zoom = map.getZoom();
+  const sw = map.project(truth.getSouthWest(), zoom);
+  const ne = map.project(truth.getNorthEast(), zoom);
+  if (Math.abs(ne.x - sw.x) >= MIN_CELL_PX && Math.abs(sw.y - ne.y) >= MIN_CELL_PX) return truth;
+  const center = map.project(truth.getCenter(), zoom);
+  const half = MIN_CELL_PX / 2;
+  return L.latLngBounds(
+    map.unproject(center.add([-half, half]), zoom),
+    map.unproject(center.add([half, -half]), zoom),
+  );
+}
 
 function styleFor(code: RiskCode, own: boolean): L.PathOptions {
   return {
@@ -40,16 +62,16 @@ type HeatmapLayerProps = {
 
 type Drawn = {
   group: L.LayerGroup;
-  circles: L.Circle[];
-  codes: RiskCode[]; // the code each circle is currently painted with
-  own: boolean[]; // whether each circle belongs to the selected route's corridor
+  cells: L.Rectangle[];
+  codes: RiskCode[]; // the code each cell is currently painted with
+  own: boolean[]; // whether each cell belongs to the selected route's corridor
 };
 
-/** Draw risky samples above Low ones, the selected route's on top. */
-function raiseRisky({ circles, codes, own }: Drawn) {
+/** Draw risky cells above Low ones, the selected route's on top. */
+function raiseRisky({ cells, codes, own }: Drawn) {
   for (const mine of [false, true]) {
-    circles.forEach((circle, i) => {
-      if (own[i] === mine && isRisky(codes[i])) circle.bringToFront();
+    cells.forEach((cell, i) => {
+      if (own[i] === mine && isRisky(codes[i])) cell.bringToFront();
     });
   }
 }
@@ -57,8 +79,8 @@ function raiseRisky({ circles, codes, own }: Drawn) {
 /**
  * Corridor heatmap drawn directly with Leaflet, outside React's render cycle.
  *
- * One canvas circle per sample is created when a heatmap arrives. Moving the
- * slider only repaints circles whose risk code changed, at most once per animation
+ * One canvas square per weather cell is created when a heatmap arrives. Moving the
+ * slider only repaints cells whose risk code changed, at most once per animation
  * frame, so dragging stays smooth and React never re-creates map layers.
  */
 export function HeatmapLayer({
@@ -81,40 +103,45 @@ export function HeatmapLayer({
     selectedRef.current = selectedRouteId;
   });
 
-  // Create the circles once per heatmap.
+  // Create the cells once per heatmap.
   useEffect(() => {
     const renderer = L.canvas({ pane: PANES.heatmap.name, padding: 0.5 });
-    const radius = sampleRadiusMeters(heatmap);
     const codes: RiskCode[] = [];
-    const circles = heatmap.samples.map((sample) => {
+    const cells = heatmap.samples.map((sample) => {
       const code = codeAt(sample, hourRef.current);
       codes.push(code);
-      const circle = L.circle([sample.coordinates[1], sample.coordinates[0]], {
+      const cell = L.rectangle(displayBounds(map, sample, heatmap.cell_size_degrees), {
         renderer,
-        radius,
         stroke: false,
         bubblingMouseEvents: false,
         ...styleFor(code, true),
       });
       // Built when opened, so it always shows the current hour.
-      circle.bindPopup(() => samplePopup(sample, heatmap, hourRef.current, namesRef.current), {
+      cell.bindPopup(() => samplePopup(sample, heatmap, hourRef.current, namesRef.current), {
         className: 'heatmap-popup',
       });
-      return circle;
+      return cell;
     });
     drawn.current = {
-      group: L.layerGroup(circles),
-      circles,
+      group: L.layerGroup(cells),
+      cells,
       codes,
-      own: circles.map(() => true),
+      own: cells.map(() => true),
     };
+    // Cells switch between symbol size and true size as the zoom changes.
+    const resize = () =>
+      heatmap.samples.forEach((sample, i) =>
+        cells[i].setBounds(displayBounds(map, sample, heatmap.cell_size_degrees)),
+      );
+    map.on('zoomend', resize);
     return () => {
+      map.off('zoomend', resize);
       drawn.current?.group.remove();
       drawn.current = null;
-      // Leaflet keeps a renderer's canvas on the map after its circles are gone.
+      // Leaflet keeps a renderer's canvas on the map after its cells are gone.
       renderer.remove();
     };
-  }, [heatmap]);
+  }, [heatmap, map]);
 
   useEffect(() => {
     const group = drawn.current?.group;
@@ -130,7 +157,7 @@ export function HeatmapLayer({
     heatmap.samples.forEach((sample, i) => {
       const own = !selectedRouteId || sample.route_ids.includes(selectedRouteId);
       current.own[i] = own;
-      current.circles[i].setStyle(styleFor(current.codes[i], own));
+      current.cells[i].setStyle(styleFor(current.codes[i], own));
     });
     raiseRisky(current);
   }, [heatmap, selectedRouteId]);
@@ -146,14 +173,14 @@ export function HeatmapLayer({
       let riskChanged = false;
       heatmap.samples.forEach((sample, i) => {
         const code = codeAt(sample, shownHour);
-        const circle = current.circles[i];
+        const cell = current.cells[i];
         if (code !== current.codes[i]) {
           riskChanged ||= isRisky(code);
           current.codes[i] = code;
-          circle.setStyle(styleFor(code, current.own[i]));
+          cell.setStyle(styleFor(code, current.own[i]));
         }
-        if (circle.isPopupOpen()) {
-          circle.setPopupContent(samplePopup(sample, heatmap, shownHour, namesRef.current));
+        if (cell.isPopupOpen()) {
+          cell.setPopupContent(samplePopup(sample, heatmap, shownHour, namesRef.current));
         }
       });
       if (riskChanged) raiseRisky(current);
@@ -166,7 +193,7 @@ export function HeatmapLayer({
     const worst = worstSamples(heatmap.samples, focus.hour, selectedRef.current);
     if (worst.length === 0) return; // all Low: nothing to point at
     const bounds = L.latLngBounds(worst.map((s) => [s.coordinates[1], s.coordinates[0]]));
-    map.flyToBounds(bounds, { padding: [80, 80], maxZoom: 7, duration: 0.8 });
+    map.flyToBounds(bounds, { padding: [80, 80], maxZoom: 8, duration: 0.8 });
   }, [focus, heatmap, map]);
 
   useEffect(
@@ -217,7 +244,7 @@ function samplePopup(
   root.className = 'heatmap-sample';
 
   const title = document.createElement('strong');
-  title.textContent = 'Corridor weather sample';
+  title.textContent = 'Weather cell';
   root.append(title);
 
   const names = sample.route_ids.map((id) => routeNames[id] ?? id).join(', ');
@@ -235,6 +262,11 @@ function samplePopup(
   dot.style.background = RISK_COLORS[code];
   risk.append(dot, `Risk: ${RISK_LABELS[code]}`);
   root.append(risk);
+
+  const [tall, wide] = cellSizeMiles(sample, heatmap.cell_size_degrees);
+  const area = document.createElement('small');
+  area.textContent = `Forecast for this square: about ${Math.round(tall)} × ${Math.round(wide)} mi.`;
+  root.append(area);
 
   const note = document.createElement('small');
   note.textContent = 'Weather at this hour, not at the truck’s arrival time.';

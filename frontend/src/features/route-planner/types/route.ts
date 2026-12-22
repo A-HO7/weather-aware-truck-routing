@@ -112,6 +112,7 @@ export interface HeatmapSample {
   id: string;
   /** Every route whose corridor uses this weather cell. */
   route_ids: string[];
+  /** Centre of the weather cell this forecast applies to. */
   coordinates: LonLat;
   /** Along the first route in `route_ids`. */
   distance_miles: number;
@@ -125,5 +126,7 @@ export interface HeatmapResponse {
   sample_spacing_miles: number;
   /** 0 when the corridor is a single row along the road. */
   lateral_offset_miles: number;
+  /** Each sample's coordinates are the centre of a weather cell this many degrees wide. */
+  cell_size_degrees: number;
   samples: HeatmapSample[];
 }

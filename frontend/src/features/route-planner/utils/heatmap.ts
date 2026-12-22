@@ -3,13 +3,23 @@
  * the slider never calls the API.
  */
 
+import type L from 'leaflet';
+
 import type { HeatmapResponse, HeatmapSample, LonLat } from '../types/route';
 import { UNKNOWN_CODE, type RiskCode } from './risk';
 
 export const FORECAST_HOURS = 48;
-/** The backend accepts at most 500 points per route; 300 is ample for ~10-mile samples. */
+/**
+ * At or below this spacing every weather cell along the road is sampled (the
+ * backend's MAX_CORRIDOR_SPACING_MILES); above it, there are gaps between cells.
+ */
+export const GAP_FREE_SPACING_MILES = 4;
+const MILES_PER_DEGREE_LAT = 69.0;
+/**
+ * The backend accepts at most 500 points per route. 300 keeps short trips (where
+ * cells are sampled every 3 miles) under a mile between points.
+ */
 export const MAX_HEATMAP_POINTS = 300;
-const METERS_PER_MILE = 1609.344;
 
 /**
  * Keeps every n-th point (and always the last) so the line has at most `limit`
@@ -25,13 +35,17 @@ export function thinLine(coordinates: LonLat[], limit = MAX_HEATMAP_POINTS): Lon
 }
 
 /**
- * Circle radius: neighbouring samples overlap into a continuous band that is wider
- * than the route lines drawn on top of it.
+ * The weather cell a sample's forecast applies to, as [[south, west], [north, east]].
+ * Drawing exactly this square (not a bigger circle) never shows weather for ground
+ * that was not sampled.
  */
-export function sampleRadiusMeters(heatmap: HeatmapResponse): number {
-  const spacing = heatmap.sample_spacing_miles;
-  const reach = Math.max(spacing, heatmap.lateral_offset_miles + spacing * 0.6, 8);
-  return reach * METERS_PER_MILE;
+export function cellBounds(sample: HeatmapSample, cellSize: number): L.LatLngBoundsLiteral {
+  const [lon, lat] = sample.coordinates;
+  const half = cellSize / 2;
+  return [
+    [lat - half, lon - half],
+    [lat + half, lon + half],
+  ];
 }
 
 export interface HourSummary {
@@ -62,6 +76,12 @@ export function hourlySummary(samples: HeatmapSample[], routeId: string | null):
       elevatedShare: known ? elevated / known : 0,
     };
   });
+}
+
+/** A cell's size on the ground in miles: [north-south, east-west]. */
+export function cellSizeMiles(sample: HeatmapSample, cellSize: number): [number, number] {
+  const tall = cellSize * MILES_PER_DEGREE_LAT;
+  return [tall, tall * Math.cos((sample.coordinates[1] * Math.PI) / 180)];
 }
 
 /** The moment shown at `hour` (departure + hour). */

@@ -75,12 +75,12 @@ function LegendContent() {
             sx={{
               width: 12,
               height: 12,
-              borderRadius: '50%',
+              borderRadius: '2px',
               bgcolor: RISK_COLORS[0],
-              opacity: 0.5,
+              opacity: 0.7,
             }}
           />
-          <Typography variant="caption">Corridor heatmap sample</Typography>
+          <Typography variant="caption">Weather cell (~7 × 5 mi)</Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Box
