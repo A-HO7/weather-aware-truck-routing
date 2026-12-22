@@ -26,12 +26,16 @@ function isRisky(code: RiskCode): boolean {
   return code !== 0 && code !== UNKNOWN_CODE;
 }
 
+/** Fly to where the worst weather is at this hour (from a risk-strip click). */
+export type RiskFocus = { hour: number; nonce: number };
+
 type HeatmapLayerProps = {
   heatmap: HeatmapResponse;
   hour: number;
   visible: boolean;
   selectedRouteId: string | null;
   routeNames: Record<string, string>;
+  focus: RiskFocus | null;
 };
 
 type Drawn = {
@@ -63,15 +67,18 @@ export function HeatmapLayer({
   visible,
   selectedRouteId,
   routeNames,
+  focus,
 }: HeatmapLayerProps) {
   const map = useMap();
   const drawn = useRef<Drawn | null>(null);
   const hourRef = useRef(hour);
   const namesRef = useRef(routeNames);
   const frame = useRef(0);
+  const selectedRef = useRef(selectedRouteId);
   useLayoutEffect(() => {
     hourRef.current = hour;
     namesRef.current = routeNames;
+    selectedRef.current = selectedRouteId;
   });
 
   // Create the circles once per heatmap.
@@ -153,6 +160,15 @@ export function HeatmapLayer({
     });
   }, [hour, heatmap]);
 
+  // Show where the worst weather on the selected route is at the picked hour.
+  useEffect(() => {
+    if (!focus) return;
+    const worst = worstSamples(heatmap.samples, focus.hour, selectedRef.current);
+    if (worst.length === 0) return; // all Low: nothing to point at
+    const bounds = L.latLngBounds(worst.map((s) => [s.coordinates[1], s.coordinates[0]]));
+    map.flyToBounds(bounds, { padding: [80, 80], maxZoom: 7, duration: 0.8 });
+  }, [focus, heatmap, map]);
+
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
@@ -166,6 +182,27 @@ export function HeatmapLayer({
 
 function codeAt(sample: HeatmapSample, hour: number): RiskCode {
   return sample.risk_codes[hour] ?? UNKNOWN_CODE;
+}
+
+/** The selected route's samples at the highest risk level above Low at this hour. */
+function worstSamples(
+  samples: HeatmapSample[],
+  hour: number,
+  routeId: string | null,
+): HeatmapSample[] {
+  let worst: RiskCode = 0;
+  let found: HeatmapSample[] = [];
+  for (const sample of samples) {
+    if (routeId && !sample.route_ids.includes(routeId)) continue;
+    const code = codeAt(sample, hour);
+    if (!isRisky(code) || code < worst) continue;
+    if (code > worst) {
+      worst = code;
+      found = [];
+    }
+    found.push(sample);
+  }
+  return found;
 }
 
 /** Popup built from text nodes only (no HTML strings), from data already loaded. */

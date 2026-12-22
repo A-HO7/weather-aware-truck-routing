@@ -25,7 +25,7 @@ export const RouteAlternatives = memo(function RouteAlternatives({
   onSelect,
 }: RouteAlternativesProps) {
   return (
-    <Panel title="Route Alternatives" id="route-alternatives" sx={{ flexGrow: 1 }}>
+    <Panel title="Route Alternatives" id="route-alternatives">
       {loading ? (
         <Stack spacing={1.5} aria-busy>
           {[0, 1, 2].map((i) => (

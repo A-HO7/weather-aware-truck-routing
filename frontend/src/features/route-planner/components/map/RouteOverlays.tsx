@@ -1,6 +1,6 @@
 import { Box, Typography, useTheme } from '@mui/material';
 import type L from 'leaflet';
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CircleMarker,
   FeatureGroup,
@@ -9,6 +9,7 @@ import {
   Popup,
   Tooltip,
   useMap,
+  useMapEvents,
 } from 'react-leaflet';
 
 import type { Checkpoint, Place, RouteOption, RoutePlanResponse } from '../../types/route';
@@ -196,6 +197,12 @@ function CheckpointMarkers({
   const map = useMap();
   const theme = useTheme();
   const markers = useRef(new Map<string, L.CircleMarker>());
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  const shown = useMemo(
+    () => visibleCheckpoints(map, route.checkpoints, zoom, focus?.id ?? null),
+    [map, route, zoom, focus],
+  );
 
   useEffect(() => {
     if (!focus) return;
@@ -205,7 +212,7 @@ function CheckpointMarkers({
     map.once('moveend', () => marker.openPopup());
   }, [focus, map]);
 
-  return route.checkpoints.map((cp) => (
+  return shown.map((cp) => (
     <CircleMarker
       key={cp.id}
       ref={(marker) => {
@@ -213,7 +220,7 @@ function CheckpointMarkers({
         else markers.current.delete(cp.id);
       }}
       center={toLatLng(cp.coordinates)}
-      radius={5.5}
+      radius={zoom < SMALL_DOT_ZOOM ? 4.5 : 5.5}
       pane={PANES.checkpoints.name}
       pathOptions={{
         color: theme.palette.common.white,
@@ -227,6 +234,37 @@ function CheckpointMarkers({
       </Popup>
     </CircleMarker>
   ));
+}
+
+/** Closest two drawn checkpoints may be, in screen pixels. */
+const MIN_CHECKPOINT_GAP_PX = 9;
+/** Below this zoom (about a whole country in view) dots are drawn a little smaller. */
+const SMALL_DOT_ZOOM = 6;
+
+/**
+ * Every checkpoint above Low, the first and last, and the focused one are always drawn.
+ * When zoomed out, a Low checkpoint is skipped only if it would sit on top of the
+ * last one drawn, so the dots stay readable instead of merging into one thick line.
+ */
+function visibleCheckpoints(
+  map: L.Map,
+  checkpoints: Checkpoint[],
+  zoom: number,
+  focusId: string | null,
+): Checkpoint[] {
+  let last: L.Point | null = null;
+  return checkpoints.filter((cp, i) => {
+    const point = map.project(toLatLng(cp.coordinates), zoom);
+    const keep =
+      riskCode(cp.risk) !== 0 ||
+      i === 0 ||
+      i === checkpoints.length - 1 ||
+      cp.id === focusId ||
+      !last ||
+      point.distanceTo(last) >= MIN_CHECKPOINT_GAP_PX;
+    if (keep) last = point;
+    return keep;
+  });
 }
 
 function CheckpointPopup({ checkpoint: cp, via }: { checkpoint: Checkpoint; via: string | null }) {

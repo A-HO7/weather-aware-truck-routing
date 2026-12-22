@@ -18,7 +18,7 @@ import type { HeatmapResponse, Place, RoutePlanResponse } from '../../types/rout
 import { forecastTime } from '../../utils/heatmap';
 import { RISK_COLORS } from '../../utils/risk';
 import { formatDateTime } from '../../utils/time';
-import { HeatmapLayer } from './HeatmapLayer';
+import { HeatmapLayer, type RiskFocus } from './HeatmapLayer';
 import { routesBounds } from './mapGeometry';
 import { MapLegend } from './MapLegend';
 import {
@@ -43,6 +43,7 @@ type RouteMapProps = {
   heatmapFailed: boolean;
   onRetryHeatmap: () => void;
   forecastHour: number;
+  riskFocus: RiskFocus | null;
 };
 
 /**
@@ -62,6 +63,7 @@ export function RouteMap({
   heatmapFailed,
   onRetryHeatmap,
   forecastHour,
+  riskFocus,
 }: RouteMapProps) {
   const theme = useTheme();
   const compact = useMediaQuery(theme.breakpoints.down('md'));
@@ -147,6 +149,7 @@ export function RouteMap({
             visible={showHeatmap}
             selectedRouteId={selectedRouteId}
             routeNames={routeNames}
+            focus={riskFocus}
           />
         )}
       </MapContainer>

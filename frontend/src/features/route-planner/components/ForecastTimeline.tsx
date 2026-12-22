@@ -50,6 +50,8 @@ type ForecastTimelineProps = {
   onRetry: () => void;
   hour: number;
   onHourChange: Dispatch<SetStateAction<number>>;
+  /** A risk-strip cell was clicked: show where that hour's worst weather is. */
+  onPickRiskHour: (hour: number) => void;
   selectedRouteId: string | null;
   routeName: string | null;
 };
@@ -66,6 +68,7 @@ export function ForecastTimeline({
   onRetry,
   hour,
   onHourChange,
+  onPickRiskHour,
   selectedRouteId,
   routeName,
 }: ForecastTimelineProps) {
@@ -100,6 +103,13 @@ export function ForecastTimeline({
       onHourChange(target);
     },
     [onHourChange],
+  );
+  const pickFromStrip = useCallback(
+    (target: number) => {
+      jumpTo(target);
+      onPickRiskHour(target);
+    },
+    [jumpTo, onPickRiskHour],
   );
 
   const shownTime = heatmap ? formatDateTime(forecastTime(heatmap, hour)) : null;
@@ -158,7 +168,9 @@ export function ForecastTimeline({
           }
           aria-label="Forecast hours after departure"
         />
-        {ready && <RiskStrip summary={summary} hour={hour} onPick={jumpTo} routeName={routeName} />}
+        {ready && (
+          <RiskStrip summary={summary} hour={hour} onPick={pickFromStrip} routeName={routeName} />
+        )}
       </Box>
 
       <Box
@@ -284,7 +296,7 @@ type RiskStripProps = {
 
 /**
  * 49 cells: the worst corridor risk at each hour on the selected route. Clicking a
- * cell jumps there. The cells are drawn only when the data changes; moving the
+ * cell jumps there and moves the map to that hour's worst spot. The cells are drawn only when the data changes; moving the
  * slider moves one outline. The slider above is the keyboard-accessible control,
  * so the strip is described once in text for screen readers.
  */
@@ -334,19 +346,23 @@ const StripCells = memo(function StripCells({
         display: 'grid',
         gridTemplateColumns: `repeat(${summary.length}, 1fr)`,
         '& > div': {
-          height: 10,
+          height: 12,
           cursor: 'pointer',
           borderRight: '2px solid',
           borderColor: 'background.paper',
+          borderRadius: '2px',
           opacity: 0.8,
+          transition: 'opacity 120ms, transform 120ms',
         },
+        '& > div:hover': { opacity: 1, transform: 'scaleY(1.35)' },
+        '@media (prefers-reduced-motion: reduce)': { '& > div': { transition: 'none' } },
       }}
     >
       {summary.map((entry) => (
         <div
           key={entry.hour}
           data-hour={entry.hour}
-          title={`+${entry.hour}h · worst ${RISK_LABELS[entry.worst]}`}
+          title={`+${entry.hour}h · worst ${RISK_LABELS[entry.worst]} · click to show it on the map`}
           style={{ background: RISK_COLORS[entry.worst] }}
         />
       ))}
@@ -362,6 +378,6 @@ function describePeak(summary: HourSummary[], routeName: string | null): string 
   if (!peak) return 'No corridor forecast available.';
   return (
     `Highest corridor risk${routeName ? ` on ${routeName}` : ''} in the next 48 hours: ` +
-    `${RISK_LABELS[peak.worst]}, first at +${peak.hour}h.`
+    `${RISK_LABELS[peak.worst]}, first at +${peak.hour}h. Click an hour to see where on the map.`
   );
 }

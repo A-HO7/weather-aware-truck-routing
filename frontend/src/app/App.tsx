@@ -5,6 +5,7 @@ import type { ApiError } from '../features/route-planner/api/client';
 import { AppHeader } from '../features/route-planner/components/AppHeader';
 import { ForecastTimeline } from '../features/route-planner/components/ForecastTimeline';
 import { RouteMap } from '../features/route-planner/components/map/RouteMap';
+import type { RiskFocus } from '../features/route-planner/components/map/HeatmapLayer';
 import type { CheckpointFocus } from '../features/route-planner/components/map/RouteOverlays';
 import { RiskAlongRoute } from '../features/route-planner/components/RiskAlongRoute';
 import { RouteAlternatives } from '../features/route-planner/components/RouteAlternatives';
@@ -26,6 +27,7 @@ export function App() {
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [focus, setFocus] = useState<CheckpointFocus | null>(null);
   const [forecastHour, setForecastHour] = useState(0);
+  const [riskFocus, setRiskFocus] = useState<RiskFocus | null>(null);
   const [today] = useState(() => new Date());
   const planCount = useRef(0);
   const heatmap = useHeatmap(result);
@@ -48,6 +50,7 @@ export function App() {
     (request: RoutePlanRequest) => {
       setResult(null); // never show an old trip's results next to a new request
       setFocus(null);
+      setRiskFocus(null);
       setForecastHour(0);
       mutate(request, {
         onSuccess: (data) => {
@@ -62,6 +65,10 @@ export function App() {
   const { refetch: refetchHeatmap } = heatmap;
   const retryHeatmap = useCallback(() => void refetchHeatmap(), [refetchHeatmap]);
   const focusCheckpoint = useCallback((id: string) => setFocus({ id, nonce: Date.now() }), []);
+  const focusRiskHour = useCallback(
+    (hour: number) => setRiskFocus({ hour, nonce: Date.now() }),
+    [],
+  );
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -104,11 +111,14 @@ export function App() {
               md: 'minmax(280px, 1fr) minmax(0, 2fr)',
               lg: 'minmax(300px, 25fr) minmax(0, 55fr) minmax(260px, 20fr)',
             },
+            // Each column stacks its own panels, so a tall panel in one column never
+            // pushes the forecast slider away from the map.
             gridTemplateAreas: {
-              xs: '"left" "map" "timeline" "profile"',
-              md: '"left map" "left timeline" "profile profile"',
-              lg: '"left map profile" "left timeline timeline"',
+              xs: '"left" "center" "profile"',
+              md: '"left center" "profile profile"',
+              lg: '"left center profile"',
             },
+            alignItems: 'start',
           }}
         >
           <Box
@@ -123,41 +133,39 @@ export function App() {
             <RiskAlongRoute route={selectedRoute} />
           </Box>
 
-          <Paper
+          <Box
             sx={{
-              gridArea: 'map',
-              p: 0,
-              height: { xs: '60vh', md: 540, lg: 'max(560px, calc(100vh - 380px))' },
-              minHeight: 360,
-              overflow: 'hidden',
+              gridArea: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              minWidth: 0,
             }}
           >
-            <RouteMap
-              plan={plan}
-              origin={result?.request.origin ?? null}
-              destination={result?.request.destination ?? null}
-              selectedRouteId={selectedId}
-              onSelectRoute={setSelectedRouteId}
-              focus={focus}
-              heatmap={heatmap.data}
-              heatmapLoading={heatmap.isFetching}
-              heatmapFailed={heatmap.isError}
-              onRetryHeatmap={retryHeatmap}
-              forecastHour={forecastHour}
-            />
-          </Paper>
+            <Paper
+              sx={{
+                p: 0,
+                height: { xs: '60vh', md: 540, lg: 'max(560px, calc(100vh - 380px))' },
+                minHeight: 360,
+                overflow: 'hidden',
+              }}
+            >
+              <RouteMap
+                plan={plan}
+                origin={result?.request.origin ?? null}
+                destination={result?.request.destination ?? null}
+                selectedRouteId={selectedId}
+                onSelectRoute={setSelectedRouteId}
+                focus={focus}
+                heatmap={heatmap.data}
+                heatmapLoading={heatmap.isFetching}
+                heatmapFailed={heatmap.isError}
+                onRetryHeatmap={retryHeatmap}
+                forecastHour={forecastHour}
+                riskFocus={riskFocus}
+              />
+            </Paper>
 
-          <Box sx={{ gridArea: 'profile', minWidth: 0, minHeight: 0 }}>
-            <WeatherRiskProfile
-              route={selectedRoute}
-              status={selectedStatus}
-              reason={selectedReason}
-              loading={loading}
-              onFocusCheckpoint={focusCheckpoint}
-            />
-          </Box>
-
-          <Box sx={{ gridArea: 'timeline', minWidth: 0 }}>
             <ForecastTimeline
               hasPlan={Boolean(plan)}
               heatmap={heatmap.data}
@@ -166,8 +174,19 @@ export function App() {
               onRetry={retryHeatmap}
               hour={forecastHour}
               onHourChange={setForecastHour}
+              onPickRiskHour={focusRiskHour}
               selectedRouteId={selectedId}
               routeName={selectedRoute?.name ?? null}
+            />
+          </Box>
+
+          <Box sx={{ gridArea: 'profile', minWidth: 0, minHeight: 0 }}>
+            <WeatherRiskProfile
+              route={selectedRoute}
+              status={selectedStatus}
+              reason={selectedReason}
+              loading={loading}
+              onFocusCheckpoint={focusCheckpoint}
             />
           </Box>
         </Box>
