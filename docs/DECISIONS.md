@@ -14,11 +14,11 @@ This file records what was built, the options that were considered, and why each
 | `POST /api/v1/route-plans/`, `GET /api/v1/geocode/`, `GET /api/v1/health/` | Done, tested |
 | Security hardening and API-quota protection | Done, tested |
 | React app shell (theme, header, layout) | Done |
-| Trip form, route cards, map, checkpoint details | Next (Day 3) |
-| Corridor heatmap with 0–48 h slider | Planned (Day 4) |
-| Hosting on Vercel (frontend + backend) with Upstash Redis | Configured, not yet deployed |
+| Trip form, route cards, map, checkpoint details, risk profile | Done, checked in a browser (desktop, tablet, phone) |
+| Corridor heatmap with 0–48 h slider (`POST /api/v1/route-plans/heatmap/`) | Done, tested, checked in a browser and live |
+| Hosting on Vercel (frontend + backend) with Upstash Redis | Deployed, verified live |
 
-Backend: 237 automated tests, all passing; `ruff` lint clean; `pip-audit` and `npm audit` report no known vulnerabilities.
+Backend: 289 automated tests, all passing; `ruff` lint clean; `pip-audit` and `npm audit` report no known vulnerabilities.
 
 ## 2. Architecture
 
@@ -89,7 +89,21 @@ The app is a React frontend and one Django backend, organized in layers:
 | **If the forecast doesn't cover a checkpoint's time, or a value is missing, the request fails with a clear message.** | Guess or treat it as zero. | A guessed "Low" on missing data could hide real danger. |
 | **Departure must allow a 48-hour forecast window** inside the forecast range. | Allow any date. | The heatmap slider needs 0–48 hours of forecast after departure. |
 | **Checkpoint locations are snapped to a ~1 km grid (0.01°)**, so nearby checkpoints share one forecast. | No snapping; or a ~5 km grid (0.05°), which was the first version. | The 5 km grid could move a point into a neighbouring weather-model cell, which matters in mountains. 1 km is finer than the ~3 km model Open-Meteo uses for the US, so results don't change, but repeat and overlapping requests can still share forecasts. |
-| **The heatmap will use a coarser grid (0.1°) and at most 150 points.** | 400 points on the checkpoint grid (the first plan). | The heatmap only needs to look right, and each point costs one API call (section 8). |
+| **The heatmap uses a coarser grid (0.1°) and at most 150 points.** | 400 points on the checkpoint grid (the first plan). | The heatmap only needs to look right, and each point costs one API call (section 8). |
+
+### Corridor heatmap
+
+| Decision | Alternative | Why |
+|---|---|---|
+| **A separate request after the routes are shown** (`POST /api/v1/route-plans/heatmap/`) | Put the heatmap in the route-plan response | The route cards never wait for it, and if it fails the routes stay on screen with a "Heatmap unavailable" message and a Retry button. |
+| **The browser sends the route lines back** (thinned to at most 300 points each) | Keep the routes on the server, or plan the routes again | The backend has no database, and planning again would cost TomTom calls. The lines are checked strictly: at most 3 routes, 500 points each, 1,500 in total, finite numbers in range, unique ids, and a 64 KB body limit. |
+| **The slider shows every sample at the same moment, departure + N hours** | Each sample at the truck's arrival time | That is what route risk already does. The heatmap answers a different question: where is the bad weather at a given time? It never changes the ranking. Both use the same hour-matching and risk rules, including the load rules. |
+| **Samples every 10+ miles along each route, with a row 10 miles to each side when it fits** | Use the route checkpoints; or a fixed grid | Side rows about one global-model grid cell away show real weather beside the road. The service picks the closest spacing that fits the 150-call budget. If three rows would put stations more than 20 miles apart, it keeps only the road row, so detail along the road wins over width. |
+| **One sample per 0.1° weather cell, shared by overlapping routes** | One sample per route point | Points in the same model cell would repeat the same forecast and waste calls. Each sample lists every route that uses it. |
+| **49 small numbers per sample** (risk codes for hours 0–48; 5 = Unknown) | Full wind/rain/snow values per hour | About 28 KB for 140 samples instead of hundreds of KB. A sample with missing data shows Unknown (grey), never Low. |
+| **Circles are drawn once on a canvas; the slider only repaints circles whose risk changed, at most once per frame** | Re-create the layer for each hour | Moving the slider never calls the API or re-creates map layers. In the browser test, sweeping all 48 hours, even with a test storm changing colours every hour, caused no frame longer than 50 ms. |
+| **Solid circles on a translucent layer** | Translucent circles | Overlapping translucent circles stack into darker rings; solid circles on a 50% layer give an even band with sharp category edges. |
+| **The selected route's corridor is drawn on top and stronger; the others are faded** | Show all routes the same | Keeps the map readable where routes overlap, and matches the route cards. |
 
 ## 8. Protecting the API and the providers' limits
 
@@ -97,10 +111,10 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
 
 | Protection | Details |
 |---|---|
-| Per-user rate limits | 120 requests/min overall, 10 route plans/min, 60 place searches/min per IP address |
-| Shared caps for everyone | 400 route plans/day and 1,500 place searches/day in total, so changing IP address doesn't get around the limits |
+| Per-user rate limits | 120 requests/min overall, 10 route plans/min, 10 heatmaps/min, 60 place searches/min per IP address |
+| Shared caps for everyone | 400 route plans/day, 400 heatmaps/day and 1,500 place searches/day in total, so changing IP address doesn't get around the limits |
 | Weather call budget | A shared counter of Open-Meteo locations: 500/min, 4,000/h and 8,000/day, kept below the free limits. Only locations not already cached count. When the budget is used up, the request is refused before reaching Open-Meteo with `503 weather_busy` and a `Retry-After` header. Windows are sliding, so a burst across a minute boundary can't double the rate. |
-| Per-request cap | At most 450 weather locations per plan. A very long trip at 10-mile spacing gets `422 too_many_checkpoints` and is asked to use 25 or 50 miles. |
+| Per-request cap | At most 450 weather locations per plan. A very long trip at 10-mile spacing gets `422 too_many_checkpoints` and is asked to use 25 or 50 miles. A heatmap never uses more than 150. |
 | Caching | Routes 10 min, weather 15 min, place search 24 h |
 | Bounded retries | Only for network errors, 429 and 5xx, with growing waits; 2–3 attempts at most |
 
@@ -118,12 +132,13 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
 - The host's outgoing IP may be shared with other apps whose Open-Meteo use counts against the same limit.
 - Vercel's firewall can add one rate-limit rule on the free plan, which blocks floods before they reach the backend. It is set in the Vercel dashboard (see the README).
 
-**Planned for the frontend:**
+**In the frontend:**
 - Place search waits until typing stops (~300 ms), starts at 3 characters, and cancels the previous search.
 - Results are kept in memory, so the same search isn't sent twice.
-- The Plan button is disabled while a request runs.
+- The Analyze button is disabled while a request runs.
 - No automatic refetch when the window regains focus.
-- One retry at most, and never after 4xx or 429.
+- Route plans are never retried automatically. Place search and the heatmap retry once at most, only after network or server errors, never after 4xx or 429.
+- A heatmap is loaded once per plan and kept; the slider works only on data already loaded.
 
 ## 9. Place search (geocoding)
 
@@ -141,6 +156,8 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
   - Numbers must be finite (NaN and Infinity are rejected).
   - Coordinates must be in range, text lengths are limited, and departure times must include a time zone.
   - Origin and destination must be at least 1 mile apart.
+  - Heatmap route lines: at most 3 routes, 500 points each and 1,500 in total; each point a `[lon, lat]` pair of real numbers in range (true/false and text are refused); unique ids; positive length; a 64 KB body limit.
+- **Map popups** are built from text nodes, not HTML strings, so no data can inject markup.
 - **Errors:** always JSON with a short code and message. No stack traces or provider details are shown to users.
 - **HTTP headers:** HTTPS redirect, HSTS, `nosniff`, `X-Frame-Options: DENY`, same-origin referrer and opener policies, and CORS limited to the frontend's address.
 - **Server:** Vercel's platform limits (4.5 MB request body, function time limit) plus Django's own 2 MB body limit. Vercel's automatic DDoS protection applies to all plans. `DEBUG` is off by default, and the secret key is required in production. Vercel's deployment addresses are allowed automatically; any other `Host` is refused.
@@ -150,7 +167,7 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
 
 ## 11. Testing
 
-- 228 backend tests covering:
+- 296 backend tests covering:
   - risk boundaries (every edge value) and load rules;
   - risk miles and ranking ties;
   - ETA interpolation and forecast hour matching;
@@ -158,7 +175,9 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
   - TomTom and Open-Meteo parsing and error handling, using recorded response shapes;
   - API validation and error codes;
   - rate limits, the weather budget and cache separation;
-  - secret redaction.
+  - secret redaction;
+  - corridor geometry (side offsets, bearings), the heatmap budget, shared cells, the 49 risk codes, Unknown for missing data, and heatmap request validation and limits.
+- A scripted Chrome run (desktop, tablet and phone sizes) checks the whole flow: place search, form errors, results, route selection, checkpoint and heatmap popups, the slider, layout overflow, console errors, and slow frames while sweeping the slider.
 - Tests never call real services. Live checks were run separately and are below.
 
 ## 12. Live checks (20 December 2026)
@@ -176,6 +195,9 @@ Chicago → New York, departing the next morning, 32,000 lb:
 - **Size:** about 200 KB at 10-mile spacing.
 - **Place search:** 0.3–0.7 s.
 - **Point cap:** Los Angeles → New York at 10-mile spacing needed 861 weather locations and was refused with the "choose 25 or 50 miles" message, as designed.
+- **Heatmap (21 December):** same trip, three routes. 139 samples along the roads every 17.7 miles (three rows would have been too sparse), 6 shared by overlapping routes; 28 KB; 0.4 s, or 0.1 s from cache. The request body was 19 KB.
+- **Long trips (22 December):** Key West → Seattle, the longest trip in the lower 48 states, took 34 s in total (TomTom 23 s for the main routes and 8 s for the extra shortest route, weather 2 s), with 287 weather points at 25-mile spacing. Its heatmap used 150 samples, 45 miles apart. The same trip again took 0.3 s from cache.
+- **A lesson from testing:** restarting the local server twice within a minute reset its in-memory weather budget, and Open-Meteo itself answered "too many requests". On Vercel the budget lives in Redis and survives restarts.
 
 ## 13. Hosting
 
@@ -198,3 +220,29 @@ Chicago → New York, departing the next morning, 32,000 lb:
 | Checkpoint spacing required in API | Default 25 miles | Good detail at about 40% of the API cost of 10 miles |
 | Mapbox as backup routing | Not used | Car-only routing; TomTom truck routing works |
 | Render for the backend, counters in memory | Vercel for everything, counters in Redis | No slow wake-up for reviewers; one account and one address. Several backend copies need shared counters. |
+| One extra shortest-distance request when TomTom gave fewer than 3 routes | Extra requests tried in order (eco, shortest, toll-free), stopping at 3 distinct routes; a failed extra request is skipped | Key West → Seattle showed only 2 routes: the shortest route was a near-copy. Asking TomTom for 5 alternatives instead of 2 found no new routes and was up to twice as slow. In live tests eco added a new route for Key West → Seattle and Denver → Phoenix, shortest for Denver → Phoenix, and toll-free for Key West → Seattle. Each extra route is labelled on its card and in the note. Trips where TomTom already gives 3 (Chicago → New York, Dallas → Houston) make no extra requests. |
+| Heatmap errors shown only in the timeline panel | Also on the map: "Loading corridor weather…" and "Heatmap unavailable · Retry"; Open-Meteo's own "too many requests" becomes `weather_busy` with a 60 s retry time | A heatmap failure on the live site was easy to miss below the map. The automatic retry now waits the full time the server asks (up to 60 s). |
+| Waited 10 s for TomTom, and sent a slow request again | Wait up to 45 s for TomTom routes, and never resend a request that timed out | Long truck routes with alternatives take TomTom longer: New York → Miami 14 s, Key West → Seattle (the longest trip in the lower 48 states) 23 s. New York → Miami was failing with "routing service unavailable". Resending a timed-out request only doubles the wait before the same error. The app now shows "Still working…" after 8 s. Other providers keep the 10 s wait. |
+| Every heatmap circle drawn at the same strength | Low circles are faint; Moderate and worse are strong and drawn on top. A label on the map names the hour shown ("Corridor weather at +31h · Dec 23, 09:00") | On a long trip in fair weather the map looked like a band of big green circles, and the few risky spots were easy to miss. A cap on circle size was tried and dropped: with the whole country in view the circles became too small to see behind the route lines. |
+| Every checkpoint dot drawn at every zoom | Zoomed out, a Low checkpoint is skipped only if it would sit within 9 px of the last dot drawn; every checkpoint above Low, the first, the last and a focused one are always drawn. Dots are a little smaller below zoom 6 | On a cross-country trip about 140 dots merged into one thick line that hid the route and the heatmap. Zooming in shows them all again, so no data is lost. |
+| Forecast slider below the whole page grid | The map and the slider share one column, so the slider always sits right under the map. Clicking an hour on the risk strip also moves the map to that hour's worst spot | The tall risk panel on the right pushed the slider far below the map, so you could not watch the map while dragging. |
+| Plain dashboard styling | A summary bar with the recommended route's key numbers; letter badges (A, B, C) on the map lines, placed where each route is farthest from the others; numbers in Inter with equal-width digits instead of a monospace font; frosted floating map panels; the legend folded into a small button showing the five risk colours; a Play button on the map that shares its state with the timeline's | Ideas taken from fleet tools such as Samsara (distinct routes, forecast playback on the map) and common map-dashboard layouts. Each one makes the answer quicker to read, with no new data or API calls. Dropping the monospace font also removes one font download. |
+| CARTO light basemap | Esri World Light Gray Canvas, with place labels as a separate layer below the routes | In December 2026 CARTO's free tiles started showing "API KEY REQUIRED". OpenStreetMap's volunteer tile servers block automated use and draw main roads in orange and red, too close to the risk colors. Esri's gray canvas needs no key and is made to sit behind colored data. |
+
+## 15. Ideas for later (not built)
+
+### Send the chosen route to a navigation app
+
+Once a route is chosen, the driver still has to follow it. Two small additions would hand it over, both built in the browser from data the app already has, with no new API keys or calls:
+
+| Option | How it would work | Follows our exact route? | Truck-safe? |
+|---|---|---|---|
+| **Download GPX** (preferred) | A GPX file of the selected route's line, saved from the browser. TomTom MyDrive and GO Expert, Garmin dēzl and Rand McNally truck GPS units can import it. | Yes, it is the same line. | Yes on truck GPS units. The route already comes from TomTom's truck routing with the load weight. |
+| **Open in Google Maps** | A `google.com/maps/dir/?api=1` link with the start, the destination and about 8 points taken from the route as stops, so Google keeps to the same roads. Opens the app on phones. | Mostly. The number of stops is limited, so short parts can differ. | **No.** Google Maps is car navigation (no weight or height limits), so the button would carry a "check truck restrictions" warning. |
+
+Not considered: Waze and Apple Maps links, which take only a destination and pick their own route. TomTom has no public "open this route in the app" link; GPX import is its supported path.
+
+What would not carry over in either case: the departure time and the weather plan. If the driver leaves later than planned, the risk numbers no longer apply; the app would say so next to the buttons.
+
+**Why not built now:** the assessment asks for correctness and clarity over extra features, and this changes nothing in the routing, weather or recommendation logic. It is a small, low-risk next step: the link would contain only coordinates (never typed place names), and the GPX file is made from the route the server already returned.
+
