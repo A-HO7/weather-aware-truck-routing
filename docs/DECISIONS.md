@@ -174,6 +174,12 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
 - **Map popups** are built from text nodes, not HTML strings, so no data can inject markup.
 - **Errors:** always JSON with a short code and message. No stack traces or provider details are shown to users.
 - **HTTP headers:** HTTPS redirect, HSTS, `nosniff`, `X-Frame-Options: DENY`, same-origin referrer and opener policies, and CORS limited to the frontend's address.
+- **Page headers (`vercel.json`):** every response, including the React page, gets a Content Security Policy:
+  - scripts, fonts and API calls only from the site itself;
+  - images only from the site and Esri's map tiles;
+  - no plugins, no framing, no other form targets.
+
+  Inline styles are allowed because MUI and Leaflet set them; inline scripts are not. It also sends `nosniff`, `X-Frame-Options: DENY`, a same-origin referrer policy, and a Permissions-Policy that turns off the camera, microphone, location, payment and USB features. A production build was tested in Chrome with these headers: map, satellite view, fonts and heatmap all loaded, with no policy violations.
 - **Server:** Vercel's platform limits (4.5 MB request body, function time limit) plus Django's own 2 MB body limit. Vercel's automatic DDoS protection applies to all plans. `DEBUG` is off by default, and the secret key is required in production. Vercel's deployment addresses are allowed automatically; any other `Host` is refused.
 - **Real client IP:** Vercel's edge overwrites `X-Forwarded-For` with the visitor's IP, so rate limits key on the real address and a client can't fake one.
 - **Dependencies:** exact versions pinned and checked with `pip-audit` and `npm audit`.
