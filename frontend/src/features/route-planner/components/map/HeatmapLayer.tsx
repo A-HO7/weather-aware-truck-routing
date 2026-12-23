@@ -24,27 +24,65 @@ const RISK_OUTLINE: L.PathOptions = { stroke: true, color: '#142F38', weight: 1,
  */
 const MIN_CELL_PX = 24;
 
-/** The cell's true bounds, or a MIN_CELL_PX square around its centre if that is bigger. */
-function displayBounds(map: L.Map, sample: HeatmapSample, cellSize: number): L.LatLngBounds {
+/**
+ * Smooth when zoomed out, exact when zoomed in. While cells are drawn as symbols
+ * (bigger than their true size), the heatmap pane is softly blurred so neighbouring
+ * cells blend into one band along the route. The colours still come only from real
+ * forecasts and stay inside the corridor: nothing is invented between samples. The
+ * blur fades out as cells grow to SHARP_CELL_PX on screen, where each square is shown
+ * exactly, with its dark edge if risky.
+ *
+ * A blur spreads colour thinner, so while smooth the symbols are drawn a little bigger
+ * and the pane a little stronger; otherwise the band would fade to barely visible.
+ */
+const SHARP_CELL_PX = 40;
+const MAX_BLUR_PX = 6;
+const SMOOTH_GROW_PX = 8;
+const SMOOTH_EXTRA_OPACITY = 0.15;
+
+/** 1 = fully smooth (zoomed out), 0 = exact squares (zoomed in). */
+function softness(map: L.Map, heatmap: HeatmapResponse): number {
+  const sample = heatmap.samples[0];
+  if (!sample) return 0;
+  const truth = L.latLngBounds(cellBounds(sample, heatmap.cell_size_degrees));
+  const zoom = map.getZoom();
+  const widthPx =
+    map.project(truth.getNorthEast(), zoom).x - map.project(truth.getSouthWest(), zoom).x;
+  return Math.min(1, Math.max(0, (SHARP_CELL_PX - widthPx) / (SHARP_CELL_PX - MIN_CELL_PX)));
+}
+
+/** The cell's true bounds, or a `minPx` square around its centre if that is bigger. */
+function displayBounds(
+  map: L.Map,
+  sample: HeatmapSample,
+  cellSize: number,
+  minPx: number,
+): L.LatLngBounds {
   const truth = L.latLngBounds(cellBounds(sample, cellSize));
   const zoom = map.getZoom();
   const sw = map.project(truth.getSouthWest(), zoom);
   const ne = map.project(truth.getNorthEast(), zoom);
-  if (Math.abs(ne.x - sw.x) >= MIN_CELL_PX && Math.abs(sw.y - ne.y) >= MIN_CELL_PX) return truth;
+  if (Math.abs(ne.x - sw.x) >= minPx && Math.abs(sw.y - ne.y) >= minPx) return truth;
   const center = map.project(truth.getCenter(), zoom);
-  const half = MIN_CELL_PX / 2;
+  const half = minPx / 2;
   return L.latLngBounds(
     map.unproject(center.add([-half, half]), zoom),
     map.unproject(center.add([half, -half]), zoom),
   );
 }
 
-function styleFor(code: RiskCode, own: boolean): L.PathOptions {
+/** `sharp`: exact squares, so risky ones get their dark edge (a blurred edge is a smudge). */
+function styleFor(code: RiskCode, own: boolean, sharp: boolean): L.PathOptions {
   return {
     fillColor: RISK_COLORS[code],
     fillOpacity: LEVEL_OPACITY[code] * (own ? 1 : OTHER_ROUTE_FACTOR),
-    ...(isRisky(code) ? RISK_OUTLINE : { stroke: false }),
+    ...(sharp && isRisky(code) ? RISK_OUTLINE : { stroke: false }),
   };
+}
+
+/** Symbol size for this much smoothing. */
+function minPx(soft: number): number {
+  return MIN_CELL_PX + soft * SMOOTH_GROW_PX;
 }
 
 function isRisky(code: RiskCode): boolean {
@@ -68,6 +106,7 @@ type Drawn = {
   cells: L.Rectangle[];
   codes: RiskCode[]; // the code each cell is currently painted with
   own: boolean[]; // whether each cell belongs to the selected route's corridor
+  sharp: boolean; // zoomed in far enough to show exact squares
 };
 
 /** Draw risky cells above Low ones, the selected route's on top. */
@@ -109,14 +148,17 @@ export function HeatmapLayer({
   // Create the cells once per heatmap.
   useEffect(() => {
     const renderer = L.canvas({ pane: PANES.heatmap.name, padding: 0.5 });
+    const pane = map.getPane(PANES.heatmap.name);
+    const soft = softness(map, heatmap);
+    const sharp = soft < 0.5;
     const codes: RiskCode[] = [];
     const cells = heatmap.samples.map((sample) => {
       const code = codeAt(sample, hourRef.current);
       codes.push(code);
-      const cell = L.rectangle(displayBounds(map, sample, heatmap.cell_size_degrees), {
+      const cell = L.rectangle(displayBounds(map, sample, heatmap.cell_size_degrees, minPx(soft)), {
         renderer,
         bubblingMouseEvents: false,
-        ...styleFor(code, true),
+        ...styleFor(code, true, sharp),
       });
       // Built when opened, so it always shows the current hour.
       cell.bindPopup(() => samplePopup(sample, heatmap, hourRef.current, namesRef.current), {
@@ -129,15 +171,38 @@ export function HeatmapLayer({
       cells,
       codes,
       own: cells.map(() => true),
+      sharp,
     };
-    // Cells switch between symbol size and true size as the zoom changes.
-    const resize = () =>
+    if (pane && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      pane.style.transition = 'filter 200ms ease-out';
+    }
+    const blur = (amount: number) => {
+      if (!pane) return;
+      pane.style.filter = amount > 0 ? `blur(${(amount * MAX_BLUR_PX).toFixed(1)}px)` : '';
+      pane.style.opacity = String(PANES.heatmap.opacity + amount * SMOOTH_EXTRA_OPACITY);
+    };
+    blur(soft);
+    // Cells switch between symbol size and true size, and smooth and exact, as the zoom changes.
+    const resize = () => {
+      const current = drawn.current;
+      if (!current) return;
+      const nextSoft = softness(map, heatmap);
       heatmap.samples.forEach((sample, i) =>
-        cells[i].setBounds(displayBounds(map, sample, heatmap.cell_size_degrees)),
+        cells[i].setBounds(displayBounds(map, sample, heatmap.cell_size_degrees, minPx(nextSoft))),
       );
+      blur(nextSoft);
+      const nextSharp = nextSoft < 0.5;
+      if (nextSharp !== current.sharp) {
+        current.sharp = nextSharp;
+        cells.forEach((cell, i) =>
+          cell.setStyle(styleFor(current.codes[i], current.own[i], nextSharp)),
+        );
+      }
+    };
     map.on('zoomend', resize);
     return () => {
       map.off('zoomend', resize);
+      blur(0);
       drawn.current?.group.remove();
       drawn.current = null;
       // Leaflet keeps a renderer's canvas on the map after its cells are gone.
@@ -159,7 +224,7 @@ export function HeatmapLayer({
     heatmap.samples.forEach((sample, i) => {
       const own = !selectedRouteId || sample.route_ids.includes(selectedRouteId);
       current.own[i] = own;
-      current.cells[i].setStyle(styleFor(current.codes[i], own));
+      current.cells[i].setStyle(styleFor(current.codes[i], own, current.sharp));
     });
     raiseRisky(current);
   }, [heatmap, selectedRouteId]);
@@ -179,7 +244,7 @@ export function HeatmapLayer({
         if (code !== current.codes[i]) {
           riskChanged ||= isRisky(code);
           current.codes[i] = code;
-          cell.setStyle(styleFor(code, current.own[i]));
+          cell.setStyle(styleFor(code, current.own[i], current.sharp));
         }
         if (cell.isPopupOpen()) {
           cell.setPopupContent(samplePopup(sample, heatmap, shownHour, namesRef.current));
