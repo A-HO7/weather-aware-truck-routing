@@ -169,6 +169,7 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
   - Numbers must be finite (NaN and Infinity are rejected).
   - Coordinates must be in range, text lengths are limited, and departure times must include a time zone.
   - Origin and destination must be at least 1 mile apart.
+  - Cargo load must be above 0 and at most 200,000 lb (far above any legal US load; it only stops typos and nonsense values).
   - Heatmap route lines: at most 3 routes, 500 points each and 1,500 in total; each point a `[lon, lat]` pair of real numbers in range (true/false and text are refused); unique ids; positive length; a 64 KB body limit.
 - **Map popups** are built from text nodes, not HTML strings, so no data can inject markup.
 - **Errors:** always JSON with a short code and message. No stack traces or provider details are shown to users.
@@ -180,7 +181,7 @@ Open-Meteo's free tier allows about 600 calls a minute, 5,000 an hour and 10,000
 
 ## 11. Testing
 
-- 297 backend tests covering:
+- 298 backend tests covering:
   - risk boundaries (every edge value) and load rules;
   - risk miles and ranking ties;
   - ETA interpolation and forecast hour matching;

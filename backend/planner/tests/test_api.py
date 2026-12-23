@@ -69,6 +69,12 @@ class TestValidation:
         assert response.status_code == 400
         assert "load_weight_lb" in response.json()
 
+    def test_load_has_an_upper_limit(self):
+        assert post(body(load_weight_lb=200_000)).status_code != 400
+        response = post(body(load_weight_lb=200_001))
+        assert response.status_code == 400
+        assert "200,000" in response.json()["load_weight_lb"][0]
+
     def test_interval_must_be_10_25_or_50(self):
         response = post(body(checkpoint_interval_miles=20))
         assert response.status_code == 400

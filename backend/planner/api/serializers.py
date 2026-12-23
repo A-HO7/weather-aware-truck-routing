@@ -23,6 +23,9 @@ from planner.services.plan_trip import (
 PAST_DEPARTURE_TOLERANCE = timedelta(minutes=15)
 HEATMAP_HORIZON = timedelta(hours=48)
 MIN_TRIP_MILES = 1.0
+# Far above any legal US load (80,000 lb gross) and most permit loads: only
+# stops nonsense like 999,999,999 lb.
+MAX_LOAD_WEIGHT_LB = 200_000
 
 
 class AwareDateTimeField(serializers.DateTimeField):
@@ -74,6 +77,10 @@ def validate_departure(value: datetime) -> datetime:
 def validate_load_weight(value: float) -> float:
     if value <= 0:
         raise serializers.ValidationError("Load weight must be greater than 0 lb.")
+    if value > MAX_LOAD_WEIGHT_LB:
+        raise serializers.ValidationError(
+            f"Load weight can't be more than {MAX_LOAD_WEIGHT_LB:,} lb."
+        )
     return value
 
 

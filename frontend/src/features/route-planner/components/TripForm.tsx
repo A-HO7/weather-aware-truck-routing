@@ -32,6 +32,8 @@ type FormErrors = Partial<Record<'origin' | 'destination' | 'departure' | 'load'
 const INTERVALS: CheckpointInterval[] = [10, 25, 50];
 const DEFAULT_INTERVAL: CheckpointInterval = 25;
 const PAST_TOLERANCE_MS = 15 * 60 * 1000;
+/** Same cap as the backend: well above any legal load, only stops typos. */
+const MAX_LOAD_LB = 200_000;
 
 export const TripForm = memo(function TripForm({
   onSubmit,
@@ -65,6 +67,8 @@ export const TripForm = memo(function TripForm({
     const pounds = Number(load);
     if (!load.trim() || !Number.isFinite(pounds) || pounds <= 0) {
       found.load = 'Enter a cargo load greater than 0 lb';
+    } else if (pounds > MAX_LOAD_LB) {
+      found.load = `Cargo load can't be more than ${MAX_LOAD_LB.toLocaleString('en-US')} lb`;
     }
     return found;
   }
@@ -153,7 +157,7 @@ export const TripForm = memo(function TripForm({
         helperText={errors.load ?? server('load_weight_lb')}
         slotProps={{
           input: { endAdornment: <InputAdornment position="end">lb</InputAdornment> },
-          htmlInput: { min: 1, step: 100, inputMode: 'numeric' },
+          htmlInput: { min: 1, max: MAX_LOAD_LB, step: 100, inputMode: 'numeric' },
         }}
       />
       <TextField
