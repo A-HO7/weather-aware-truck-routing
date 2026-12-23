@@ -10,17 +10,19 @@ import { PANES } from './mapPanes';
 
 // Cells are painted solid and the whole heatmap pane is translucent (see
 // PANES.heatmap), so neighbouring cells join into an even band.
-// Low is kept faint and risk levels strong, so bad weather stands out like on a
-// weather map; other routes' corridors are fainter than the selected one.
-const LEVEL_OPACITY: Record<RiskCode, number> = { 0: 0.3, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0.6 };
+// Low is lighter than the risk levels, so bad weather stands out, but still clearly
+// visible, so the corridor reads as a band; other routes' corridors are fainter.
+const LEVEL_OPACITY: Record<RiskCode, number> = { 0: 0.7, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0.8 };
 const OTHER_ROUTE_FACTOR = 0.6;
+/** Thin dark edge on Moderate and worse, so a risky cell pops even when small. */
+const RISK_OUTLINE: L.PathOptions = { stroke: true, color: '#142F38', weight: 1, opacity: 0.8 };
 
 /**
  * Zoomed out, a 7-mile cell is a pixel or two and hides under the route line, so it
  * is drawn at least this wide (a map symbol). Zoomed in past that, it is drawn at
  * its true size. The popup always gives the true area.
  */
-const MIN_CELL_PX = 18;
+const MIN_CELL_PX = 24;
 
 /** The cell's true bounds, or a MIN_CELL_PX square around its centre if that is bigger. */
 function displayBounds(map: L.Map, sample: HeatmapSample, cellSize: number): L.LatLngBounds {
@@ -41,6 +43,7 @@ function styleFor(code: RiskCode, own: boolean): L.PathOptions {
   return {
     fillColor: RISK_COLORS[code],
     fillOpacity: LEVEL_OPACITY[code] * (own ? 1 : OTHER_ROUTE_FACTOR),
+    ...(isRisky(code) ? RISK_OUTLINE : { stroke: false }),
   };
 }
 
@@ -112,7 +115,6 @@ export function HeatmapLayer({
       codes.push(code);
       const cell = L.rectangle(displayBounds(map, sample, heatmap.cell_size_degrees), {
         renderer,
-        stroke: false,
         bubblingMouseEvents: false,
         ...styleFor(code, true),
       });

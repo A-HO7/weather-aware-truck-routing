@@ -36,6 +36,8 @@ type RouteOverlaysProps = {
   focus: CheckpointFocus | null;
   /** Satellite photos: outline routes in white so they stand out from fields and forests. */
   onImagery: boolean;
+  /** The heatmap is on: draw thinner lines so the weather cells under them show. */
+  slim: boolean;
 };
 
 /** Route lines, start/end markers, and the selected route's checkpoints. */
@@ -49,6 +51,7 @@ export const RouteOverlays = memo(function RouteOverlays({
   showCheckpoints,
   focus,
   onImagery,
+  slim,
 }: RouteOverlaysProps) {
   const theme = useTheme();
   const icons = useMemo(
@@ -72,6 +75,7 @@ export const RouteOverlays = memo(function RouteOverlays({
             recommended={route.id === plan.recommended_route_id}
             status={STATUS_LABELS[routeStatus(route, plan.recommended_route_id)]}
             onImagery={onImagery}
+            slim={slim}
             onSelect={() => onSelectRoute(route.id)}
           />
         ))}
@@ -112,10 +116,23 @@ type RouteLineProps = {
   recommended: boolean;
   status: string;
   onImagery: boolean;
+  slim: boolean;
   onSelect: () => void;
 };
 
-function RouteLine({ route, selected, recommended, status, onImagery, onSelect }: RouteLineProps) {
+/** Line widths in px: [selected casing, other casing, selected risk, other risk]. */
+const WIDTHS = { normal: [11, 8, 6, 4], slim: [7, 5, 4, 3] } as const;
+
+function RouteLine({
+  route,
+  selected,
+  recommended,
+  status,
+  onImagery,
+  slim,
+  onSelect,
+}: RouteLineProps) {
+  const [casingOn, casingOff, riskOn, riskOff] = WIDTHS[slim ? 'slim' : 'normal'];
   const theme = useTheme();
   const casing = useMemo(() => toLatLngs(route.geometry.coordinates), [route]);
   const segments = useMemo(
@@ -138,7 +155,7 @@ function RouteLine({ route, selected, recommended, status, onImagery, onSelect }
         pane={selected ? PANES.selected.name : PANES.casings.name}
         pathOptions={{
           color: casingColor,
-          weight: selected ? 11 : 8,
+          weight: selected ? casingOn : casingOff,
           opacity: selected ? 0.95 : onImagery ? 0.7 : 0.45,
           lineCap: 'round',
           lineJoin: 'round',
@@ -151,7 +168,7 @@ function RouteLine({ route, selected, recommended, status, onImagery, onSelect }
           pane={pane}
           pathOptions={{
             color: segment.color,
-            weight: selected ? 6 : 4,
+            weight: selected ? riskOn : riskOff,
             opacity: selected ? 1 : 0.6,
             lineCap: 'round',
             lineJoin: 'round',

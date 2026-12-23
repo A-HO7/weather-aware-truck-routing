@@ -14,7 +14,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Pane, TileLayer, useMap } from 'react-leaflet';
 
 import type { HeatmapResponse, Place, RoutePlanResponse } from '../../types/route';
@@ -80,6 +80,12 @@ export function RouteMap({
   const [showCheckpoints, setShowCheckpoints] = useState(true);
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [fitRequest, setFitRequest] = useState(0);
+  const heatmapShown = Boolean(plan && heatmap && showHeatmap);
+  const scrubbing = useRecentChange(forecastHour, plan);
+  // "Weather mode": while the forecast moves, routes and checkpoints fade back so
+  // the heatmap is the main picture. Checkpoints show the truck's own arrival times,
+  // not the slider's hour, so dimming them also avoids mixing the two.
+  const weatherMode = heatmapShown && (playing || scrubbing);
   const [basemapId, setBasemapId] = useState<BasemapId>(savedBasemap);
   const basemap = BASEMAPS[basemapId];
   const routeNames = useMemo(
@@ -93,8 +99,16 @@ export function RouteMap({
 
   return (
     <Box
+      className={weatherMode ? 'weather-mode' : undefined}
       sx={{
         position: 'relative',
+        [FADING_PANES]: {
+          transition: 'opacity 250ms ease-out',
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        },
+        [FADED_PANES]: {
+          opacity: 0.25,
+        },
         height: '100%',
         minHeight: 'inherit',
         borderRadius: 3,
@@ -169,6 +183,7 @@ export function RouteMap({
             showCheckpoints={showCheckpoints}
             focus={focus}
             onImagery={basemapId === 'satellite'}
+            slim={heatmapShown}
           />
         )}
         {plan && heatmap && (
@@ -375,6 +390,37 @@ export function RouteMap({
       )}
     </Box>
   );
+}
+
+/** Leaflet gives each pane the class `leaflet-<name>-pane`. */
+const FADING_PANE_CLASSES = [PANES.casings, PANES.segments, PANES.selected, PANES.checkpoints].map(
+  (pane) => `.leaflet-${pane.name}-pane`,
+);
+const FADING_PANES = FADING_PANE_CLASSES.map((cls) => `& ${cls}`).join(', ');
+const FADED_PANES = FADING_PANE_CLASSES.map((cls) => `&.weather-mode ${cls}`).join(', ');
+const SCRUB_FADE_MS = 1500;
+
+/**
+ * True for a moment after `value` changes, e.g. while the slider is being dragged.
+ * A new plan resets it instead of starting it.
+ */
+function useRecentChange(value: number, plan: RoutePlanResponse | null): boolean {
+  const [recent, setRecent] = useState(false);
+  const last = useRef({ value, plan });
+
+  useEffect(() => {
+    const moved = value !== last.current.value && plan === last.current.plan;
+    last.current = { value, plan };
+    if (!moved) {
+      setRecent(false);
+      return;
+    }
+    setRecent(true);
+    const timer = window.setTimeout(() => setRecent(false), SCRUB_FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [value, plan]);
+
+  return recent;
 }
 
 type LayerToggleProps = {
